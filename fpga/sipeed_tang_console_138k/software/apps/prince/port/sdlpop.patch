@@ -326,12 +326,12 @@ diff -ruN a/sdlpop/seg009.c b/sdlpop/seg009.c
 +	{
 +		const struct snd_handle *h = SOUND_HANDLE(buffer);
 +		const uint32_t skip = (uint32_t) (waveinfo.samples - (const byte *) buffer);
-+		uint32_t n = h->len < VRAM_SOUND_SIZE ? h->len : VRAM_SOUND_SIZE;
++		uint32_t n = h->len < ARV_SOUND_SIZE ? h->len : ARV_SOUND_SIZE;
 +		SDL_LockAudio();
 +		digi_playing = 0;
 +		SDL_UnlockAudio();
-+		if (pak_read_at(h->file, h->off, arv_vram + VRAM_SOUND, n) != (int) n) return;
-+		waveinfo.samples = arv_vram + VRAM_SOUND + skip;
++		if (pak_read_at(h->file, h->off, arv_sound, n) != (int) n) return;
++		waveinfo.samples = arv_sound + skip;
 +		if (skip + waveinfo.sample_count > n) waveinfo.sample_count = (n > skip) ? n - skip : 0;
 +	}
 +#endif

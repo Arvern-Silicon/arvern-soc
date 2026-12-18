@@ -14,19 +14,19 @@ memory macros, for synthesis and implementation trials.*
 
 > **This is not a functional chip.** It ships no firmware, no functional simulation
 > and no verified pin-out, and it is not meant to be taped out or run as is. For a
-> working system, use one of the [FPGA examples](../../README.md#examples-in-this-repository).
+> working system, use one of the [FPGA examples](https://arvern-silicon.com/docs/soc/#examples-in-this-repository).
 
 The top level is [`rtl/verilog/chip_example.v`](rtl/verilog/chip_example.v); the bus
 system, with the address map, is
-[`rtl/verilog/ahb_bus_system.v`](rtl/verilog/ahb_bus_system.v). The ASIC synthesis
-results of this example are the timing reference for the core's architecture: an FPGA
-tool's critical path is checked against them before the RTL changes.
+[`rtl/verilog/ahb_bus_system.v`](rtl/verilog/ahb_bus_system.v). This example's
+synthesis results are the timing reference for the core's architecture: a critical path
+reported by an FPGA tool is checked here before the RTL is changed for it.
 
 ---
 
 ## The core
 
-The configuration exercises the largest core:
+This build uses the largest core configuration:
 
 | Feature | This build |
 |---|---|
@@ -51,9 +51,9 @@ The parameters are at the top of [`chip_example.v`](rtl/verilog/chip_example.v).
 
 The library setup file can override each period. The `clk_lf` crossing inside the
 ACLINT is a timed path with a budget, not a false path, so it stays in the same clock
-group as `free_clk`; `jtag_tck` is asynchronous to both. `scan_mode_i` is the test
-mode: it bypasses the reset synchronisers and the clock-as-data paths (tie it to 0
-functionally).
+group as `free_clk`; `jtag_tck` is asynchronous to both. `scan_mode_i` selects the
+test mode: it bypasses the reset synchronisers and the clock-as-data paths. Tie it to 0
+in functional mode.
 
 ## Memory and address map
 
@@ -75,10 +75,10 @@ external interrupt is a chip input; the ACLINT generates the timer and software
 interrupts.
 
 The memories are built from an 8 KB single-port macro wrapper, `sram_8kb_wrapper`,
-which the library setup supplies (`SRAM_VERILOG_WRAPPER`): it is deliberately not in
-the design filelist. [`bench/verilog/sram_8kb_wrapper.v`](bench/verilog/sram_8kb_wrapper.v)
-is a behavioural stand-in with the same ports and timing shape (registered read
-output, byte write enables), for lint only.
+which the library setup supplies (`SRAM_VERILOG_WRAPPER`), so it is not in the design
+filelist. [`bench/verilog/sram_8kb_wrapper.v`](bench/verilog/sram_8kb_wrapper.v)
+is a behavioural stand-in with the same ports and behaviour (registered read output,
+byte write enables), for lint only.
 
 ## Belenos
 
@@ -93,7 +93,7 @@ The bus system is built in one of three interconnect variants, chosen at build t
 
 | Variant | Interconnect |
 |---|---|
-| `FUSED` (the default) | the fused ROM / SRAM controllers: one memory serves the instruction and data ports |
+| `FUSED` (the default of `run_syn`) | the fused ROM / SRAM controllers: one memory serves the instruction and data ports |
 | `HIPERF` | the multi-layer interconnect |
 | `GENERIC` | the single-layer interconnect |
 
@@ -106,18 +106,23 @@ cd synthesis/synopsys
 cp libraries/setup_lib_example.tcl libraries/setup_lib_default.tcl   # once: fill in your library paths
 ./run_syn                                   # FUSED fabric, the default library flavor
 ./run_syn -fabric HIPERF -lib <flavor>      # another fabric or library flavor
-./run_syn_d                                 # the same flow in a container
-./run_syn_sweep -tag <name>                 # every fabric in turn, reports kept per snapshot
+./run_syn_sweep -tag <name> -local          # every fabric in turn, reports kept per snapshot
+./run_syn -opt timing                       # every failing path optimised (see below)
 ```
 
-As in `arvern-ips`, the target technology is a library *flavor*: a
+`-opt area` (the default) optimises timing, then recovers area off the worst path.
+`-opt timing` sets the critical range to the clock period and skips the area recovery:
+every failing path is fully optimised, so the paths that still fail are limited by
+their logic depth, and an RTL change on any of them shows in its slack. Use it to compare RTL changes; use the default for area.
+
+As in `arvern-ips`, the target technology is a library *flavour*: a
 `libraries/setup_<flavor>.tcl` file that names the libraries, the memory macro and,
-optionally, the clock periods. Your filled-in `setup_lib_default.tcl` is gitignored.
+optionally, the clock periods. Your own `setup_lib_default.tcl` is ignored by git.
 
 `run_syn` writes its reports to `results/` (wiped on every run); `run_syn_sweep`
 copies each run's text reports to `results_sweep/<tag>/<fabric>/`, and
-[`summarize_timing.py`](synthesis/synopsys/summarize_timing.py) compares two snapshots
-(for instance before and after an RTL change). Extra reports cover the Belenos paths,
+[`summarize_timing.py`](synthesis/synopsys/summarize_timing.py) compares two snapshots,
+for instance before and after an RTL change. Extra reports cover the Belenos paths,
 the SRAM paths and the worst violations.
 
 ## Lint
@@ -127,6 +132,6 @@ cd sim/rtl_sim/run && ./run_lint           # Verilator, all three fabric variant
 cd lint/vc_static && ./run_vclint          # VC Static (see its README)
 ```
 
-`run_lint` uses the behavioural SRAM wrapper; `-default`, `-fahb` or `-hiperf` restrict
-it to one variant. [`lint/vc_static`](lint/vc_static/README.md) is the sign-off
+`run_lint` uses the behavioural SRAM wrapper; `-default` (the `GENERIC` fabric), `-fahb`
+(`FUSED`) or `-hiperf` restrict it to one variant. [`lint/vc_static`](lint/vc_static/README.md) is the sign-off
 structural lint with Synopsys VC Static.

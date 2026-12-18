@@ -156,9 +156,12 @@ int arv_fprintf(void *f, const char *fmt, ...)
 
 int arv_puts_nl(const char *s) { arv_puts(s); arv_putc('\n'); return 0; }
 
+/* exit(0), the game's Quit: back to the boot menu; an error stops here, for the debugger */
 void arv_exit(int code)
 {
     arv_printf("keen4: exit %d\n", code);
+    if (code == 0)
+        arv_quit();
     arv_halt();
 }
 

@@ -33,6 +33,7 @@
  *             X       Space (time left)
  *             Start   Enter (start; continue)
  *             Select  Escape (pause)
+ *             Select + Start  back to the boot menu (the game's quit)
  *   time    the machine timer
  *   audio   the I2S interrupt pulls the mixer (psdl_audio_render)
  *----------------------------------------------------------------------------*/
@@ -117,7 +118,13 @@ static void frame_copy(unsigned x, unsigned y, unsigned w, unsigned h)
 #ifdef SIMULATION
         const uint32_t t0 = arv_mtime();
 #endif
+#ifdef SIM_PERF
+        trace_wait = 1u;
+#endif
         (void) blns_flip_wait(&arv_blns);       /* hooked, bounded (wait_polls) */
+#ifdef SIM_PERF
+        trace_wait = 0u;
+#endif
 #ifdef SIMULATION
         flip_waits++;
         flip_ticks += arv_mtime() - t0;
@@ -526,6 +533,19 @@ void psdl_backend_input_poll(void)
     }
     /* the gamepads: a key is down while any button mapped to it is */
     p = arv_pad();
+#ifndef SIMULATION
+    /* Select + Start held together, then released: the game's own quit
+     * (SDL_QUIT, as a window closed: quit(0)), back to the boot menu */
+    {
+        static bool quit_armed;
+        if ((p & (PAD_SELECT | PAD_START)) == (PAD_SELECT | PAD_START)) {
+            quit_armed = true;
+        } else if (quit_armed && !(p & (PAD_SELECT | PAD_START))) {
+            quit_armed = false;
+            psdl_push_quit();
+        }
+    }
+#endif
     if (p != pad_q) {
         for (unsigned i = 0; i < sizeof(map) / sizeof(map[0]); i++) {
             int now = 0, before = 0, first = 1;
@@ -562,8 +582,14 @@ Uint64 psdl_backend_ticks_us(void) { return (Uint64) psdl_backend_ticks_ms() * 1
 void psdl_backend_delay_ms(Uint32 ms)
 {
     const Uint32 t0 = psdl_backend_ticks_ms();
+#ifdef SIM_PERF
+    trace_wait = 1u;
+#endif
     while (psdl_backend_ticks_ms() - t0 < ms)
         arv_music_pump();
+#ifdef SIM_PERF
+    trace_wait = 0u;
+#endif
 }
 
 /*------------------------------- audio --------------------------------------*/

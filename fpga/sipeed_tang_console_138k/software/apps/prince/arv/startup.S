@@ -28,6 +28,16 @@ _start:
     csrw  mtvec, t0
     la    sp, _stack_end
 
+    # Caches on: the I-cache and D-cache of the SDRAM come out of reset
+    # disabled (CTRL.EN, tang_board.h BOARD_ICACHE_BASE / BOARD_DCACHE_BASE)
+    li   t0, 0x10046000
+    li   t1, 1
+    sw   t1, 0(t0)
+    li   t0, 0x10047000
+    sw   t1, 0(t0)
+    li   t1, 3                       # D-cache FEAT: FS_EN (streaming fills) and PY_EN
+    sw   t1, 0x30(t0)                #   (parked store yields to loads); 0 when not built
+
     la    a0, __romdatastart
     la    a1, __datastart
     la    a2, __romdatacopysize

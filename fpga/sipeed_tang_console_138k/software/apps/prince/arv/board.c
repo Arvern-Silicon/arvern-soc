@@ -29,6 +29,7 @@
 #include "ahb_aclint.h"
 #include "usb_hid.h"
 #include "tang_video.h"
+#include "tang_menu.h"
 #include "tang.h"
 
 uint8_t *const arv_vram = (uint8_t *) BOARD_VRAM_BASE;
@@ -55,7 +56,10 @@ int arv_chdir(const char *path)
 /*------------------------------- HDMI ---------------------------------------*/
 
 #ifdef SIMULATION
-volatile uint32_t trace_mark;                   /* the bench's frame marker (-frames A:B) */
+volatile uint32_t trace_mark;                   /* the bench's frame marker (perf_marks.v, -frames A:B) */
+#ifdef SIM_PERF
+volatile uint32_t trace_wait;                   /* ... and its wait marker */
+#endif
 #endif
 
 /* Between frames: the HDMI hot plug; in the simulation build every 50th
@@ -81,6 +85,13 @@ void arv_halt(void)
 {
     for (;;)
         ;
+}
+
+/* The GPU's last drawing done, then back to the boot menu */
+void arv_quit(void)
+{
+    (void) blns_gpu_wait(&arv_blns);
+    tang_return_to_menu();
 }
 
 /*------------------------------- start --------------------------------------*/
@@ -198,5 +209,5 @@ int main(void)
     g_argc = 1;
     g_argv = argv;
     pop_main();
-    return 0;
+    arv_exit(0);
 }

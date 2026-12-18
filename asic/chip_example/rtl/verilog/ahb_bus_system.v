@@ -1037,6 +1037,7 @@ ahb_aclint #(.SU_MODE_EN    (1),                       // S-mode software IRQ (S
     .hclk_aon_i            ( hclk_aon_i                                ),
     .hclk_aon_en_i         ( 1'b1                                      ),  // hclk_aon_i is free-running in this example (no deep-sleep oscillator controller)
     .scan_mode_i           ( scan_mode_i                               ),
+    .dbg_stoptime_i        ( 1'b0                                      ),  // MTIME not held in Debug Mode here
     .hresetn_i             ( hresetn_i                                 ),
     .hclk_en_o             ( s_aclint_hclk_en                          ),
     .mtimer_wake_lf_o      ( aclint_mtimer_wake_lf                     ), // No deep-sleep power controller (sunk in LINT CLEANUP)

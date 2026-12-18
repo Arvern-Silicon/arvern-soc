@@ -46,6 +46,19 @@ if [ $# -lt 1 ]; then
     echo "  -collapse     asphalt.log: a short loop repeating identical lines (a busy"
     echo "                wait) is logged twice, then one \"# repeat:\" note"
     echo ""
+    echo "  Firmware with a simulation control block (arv_sim, e.g. freedoom; bench sim_ckpt.v):"
+    echo "  -ff N         fast-forward: the first N game tics run without drawing"
+    echo "  -ckpt_save T  a checkpoint at game tic T, written to ../ckpt/<test>_t<T>"
+    echo "                (-ckpt_dir <dir> for another), with the firmware it ran and"
+    echo "                ckpt_info.txt; the simulation ends there"
+    echo "  -ckpt_load D  the run resumes checkpoint D (the firmware saved in it, not"
+    echo "                a new build)"
+    echo "  -cache K=V,.. the caches' run-time registers: dfeat, ifeat, dctrl (hex)"
+    echo ""
+    echo "  perf.csv      written whenever the firmware has trace_mark: the cycles of"
+    echo "                every frame and its busy cycles (bench/verilog/perf_marks.v);"
+    echo "                SIMULATION_FW_DEFINES=-DSIM_PERF builds the markers in"
+    echo ""
     echo "  SIMULATION_FW_DEFINES=\"-DNAME=V ...\" adds firmware defines (e.g. a demo's"
     echo "                short profiling run)"
     echo ""
@@ -69,6 +82,11 @@ SCREEN_INPUT=1
 FREE_RUN=0
 FRAMES=
 COLLAPSE=0
+FF_TIC=
+CKPT_TIC=
+CKPT_DIR=
+CKPT_LOAD=
+CACHE_CFG=
 while [ $# -gt 0 ]; do
     case $1 in
         -nodump) NODUMP=1 ;;
@@ -77,10 +95,25 @@ while [ $# -gt 0 ]; do
         -free) FREE_RUN=1 ;;
         -frames) FRAMES=$2; shift ;;
         -collapse) COLLAPSE=1 ;;
+        -ff) FF_TIC=$2; shift ;;
+        -ckpt_save) CKPT_TIC=$2; shift ;;
+        -ckpt_dir) CKPT_DIR=$2; shift ;;
+        -ckpt_load) CKPT_LOAD=$2; shift ;;
+        -cache) CACHE_CFG=$2; shift ;;
         *) echo "ERROR: unknown option '$1'"; exit 1 ;;
     esac
     shift
 done
+
+# Checkpoint directories, absolute (the steps below change directory)
+if [ -n "$CKPT_LOAD" ]; then
+    [ -f "$CKPT_LOAD/firmware.elf" ] || { echo "ERROR: $CKPT_LOAD is no checkpoint (no firmware.elf)"; exit 1; }
+    CKPT_LOAD=$(cd "$CKPT_LOAD" && pwd)
+fi
+if [ -n "$CKPT_TIC" ]; then
+    CKPT_DIR=${CKPT_DIR:-../ckpt/${TEST_NAME}_t${CKPT_TIC}}
+    mkdir -p "$CKPT_DIR" && CKPT_DIR=$(cd "$CKPT_DIR" && pwd) || exit 1
+fi
 
 ###############################################################################
 #                          Check test exists                                  #
@@ -130,22 +163,34 @@ echo ""
 
 cd ../../../software/apps/${TEST_NAME}
 # make builds both flavours: ${TEST_NAME}.* for the board, ${TEST_NAME}_sim.*
-# (-DSIMULATION + SIMULATION_FW_DEFINES) for this bench
-make SIM_FW_DEFINES="${SIMULATION_FW_DEFINES:-}"
-if [ $? -ne 0 ]; then
-    echo "ERROR: Software compilation failed"
-    exit 1
+# (-DSIMULATION + SIMULATION_FW_DEFINES) for this bench. A restored
+# checkpoint runs the firmware saved with it
+ELF=${TEST_NAME}_sim.elf
+if [ -n "$CKPT_LOAD" ]; then
+    ELF=$CKPT_LOAD/firmware.elf
+    echo "Firmware of the checkpoint: $ELF"
+else
+    make SIM_FW_DEFINES="${SIMULATION_FW_DEFINES:-}"
+    if [ $? -ne 0 ]; then
+        echo "ERROR: Software compilation failed"
+        exit 1
+    fi
 fi
 # Trace controls (plusargs of bench/verilog probes_instructions.v)
 NM=$(source ../../../sim/rtl_sim/${RUN_DIR}/march_config.sh && echo "${TC_OBJDUMP/objdump/nm}")
-MARK_ADDR=$(${NM:-riscv-none-elf-nm} ${TEST_NAME}_sim.elf 2>/dev/null | awk '$3 == "trace_mark" {print $1}')
+MARK_ADDR=$(${NM:-riscv-none-elf-nm} ${ELF} 2>/dev/null | awk '$3 == "trace_mark" {print $1}')
+# The performance reporter (bench/verilog/perf_marks.v, perf.csv): the frame
+# marker above, the firmware's wait marker (trace_wait), the test's name
+WAIT_ADDR=$(${NM:-riscv-none-elf-nm} ${ELF} 2>/dev/null | awk '$3 == "trace_wait" {print $1}')
 # The firmware's global variables for the stimulus: `FW_<name> = their address
-${NM:-riscv-none-elf-nm} ${TEST_NAME}_sim.elf 2>/dev/null | \
+${NM:-riscv-none-elf-nm} ${ELF} 2>/dev/null | \
     awk '$2 ~ /^[BDGS]$/ && $3 ~ /^[A-Za-z_][A-Za-z0-9_]*$/ {printf "`define FW_%s 32%sh%s\n", $3, "\047", $1}' \
     > ../../../sim/rtl_sim/${RUN_DIR}/firmware_syms.vh
 PLUS=""
 if [ -n "$MARK_ADDR" ]; then
     PLUS="+trace_mark=${MARK_ADDR}"
+    PLUS="$PLUS +perf_test=${TEST_NAME}"
+    [ -n "$WAIT_ADDR" ] && PLUS="$PLUS +trace_wait=${WAIT_ADDR}"
 fi
 if [ -n "$FRAMES" ]; then
     if [ -z "$MARK_ADDR" ] || ! [[ "$FRAMES" =~ ^[0-9]+:[0-9]+$ ]]; then
@@ -157,8 +202,42 @@ fi
 if [ $COLLAPSE -eq 1 ]; then
     PLUS="$PLUS +trace_collapse"
 fi
+# The simulation control block (bench sim_ckpt.v)
+SIMCFG_ADDR=$(${NM:-riscv-none-elf-nm} ${ELF} 2>/dev/null | awk '$3 == "arv_sim" {print $1}')
+if [ -n "$SIMCFG_ADDR" ]; then
+    PLUS="$PLUS +sim_cfg=${SIMCFG_ADDR}"
+    [ -n "$FF_TIC" ]    && PLUS="$PLUS +ff_tic=${FF_TIC}"
+    [ -n "$CKPT_TIC" ]  && PLUS="$PLUS +ckpt_tic=${CKPT_TIC} +ckpt_save=${CKPT_DIR}"
+    [ -n "$CKPT_LOAD" ] && PLUS="$PLUS +ckpt_load=${CKPT_LOAD}"
+    for kv in $(echo "$CACHE_CFG" | tr ',' ' '); do
+        case ${kv%%=*} in
+            dfeat|ifeat|dctrl) PLUS="$PLUS +$kv" ;;
+            *) echo "ERROR: -cache: unknown register ${kv%%=*}"; exit 1 ;;
+        esac
+    done
+elif [ -n "$FF_TIC$CKPT_TIC$CKPT_LOAD$CACHE_CFG" ]; then
+    echo "ERROR: -ff, -ckpt_save, -ckpt_load and -cache need the firmware's arv_sim"
+    exit 1
+fi
+ELF_ABS=$(cd "$(dirname "$ELF")" && pwd)/$(basename "$ELF")
 export SIMULATION_PLUSARGS="${SIMULATION_PLUSARGS:-} $PLUS"
 cd ../../../sim/rtl_sim/${RUN_DIR}
+
+# The run's record: what ran, on which sources
+rev() { local d=../../../../../../$1; [ -d $d/.git ] || [ -f $d/.git ] || return; local dirty=; [ -n "$(git -C $d status --porcelain --untracked-files=no)" ] && dirty=-dirty; echo "$1 $(git -C $d rev-parse --short=7 HEAD)$dirty"; }
+{
+    echo "test=${TEST_NAME}"
+    echo "date=$(date '+%Y-%m-%d %H:%M:%S')"
+    echo "firmware=${ELF_ABS} sha1 $(shasum "$ELF_ABS" | cut -c1-12)"
+    echo "plusargs=${SIMULATION_PLUSARGS}"
+    echo "defines=${SIMULATION_DEFINES:-} fw_defines=${SIMULATION_FW_DEFINES:-}"
+    echo "rtl=$(for r in arvern arvern-ips arvern-belenos arvern-soc; do rev $r; done | paste -sd ',' - | sed 's/,/, /g')"
+} > run_info.txt
+if [ -n "$CKPT_TIC" ]; then
+    cp -f "$ELF_ABS" "$CKPT_DIR/firmware.elf"
+    cp -f "${ELF_ABS%.elf}.ihex" "$CKPT_DIR/firmware.ihex"
+    { cat run_info.txt; echo "ckpt_tic=${CKPT_TIC}"; echo "ff_tic=${FF_TIC:-0}"; } > "$CKPT_DIR/ckpt_info.txt"
+fi
 
 ###############################################################################
 #                     Convert to memory file                                  #
@@ -170,9 +249,7 @@ echo "|  Converting to memory file"
 echo " ====================================="
 echo ""
 
-# Path to ihex2mem.py from the arvern core
-IHEX2MEM="../../../../../../arvern/sim/rtl_sim/bin/ihex2mem.py"
-IHEX_FILE="../../../software/apps/${TEST_NAME}/${TEST_NAME}_sim.ihex"
+IHEX_FILE="${ELF_ABS%.elf}.ihex"
 
 if [ ! -e ${IHEX_FILE} ]; then
     echo "ERROR: Intel HEX file ${IHEX_FILE} not found"
@@ -182,19 +259,20 @@ fi
 # Convert ihex to mem (program memory at 0x20000000, ROM_SIZE of arvern_fpga.v)
 ROM_KB=$(sed -n 's/^parameter  *ROM_SIZE  *= *\([0-9]*\)\*1024.*/\1/p' ../../../rtl/verilog/arvern_fpga.v)   # program memory size (arvern_fpga.v)
 [ -n "$ROM_KB" ] || { echo "ERROR: no ROM_SIZE in arvern_fpga.v"; exit 1; }
-python3 ${IHEX2MEM} -i ${IHEX_FILE} -o pmem.mem -b 0x20000000 -s $((ROM_KB * 1024))
-if [ $? -ne 0 ]; then
-    echo "ERROR: ihex to mem conversion failed"
-    exit 1
-fi
+# The program memory part (pmem.mem) and the SDRAM part (from 0x40000000,
+# sdram_cs<n>.mem) for the bench's memories; an image with nothing in the
+# program memory gets a jump to the SDRAM in it
+NR_CS=$(sed -n 's/^parameter  *SDRAM_NR_CS  *= *\([0-9]*\);.*/\1/p' ../../../rtl/verilog/arvern_fpga.v)
+python3 ../bin/sdram_image.py ${IHEX_FILE} --rom-size $((ROM_KB * 1024)) --nr-cs ${NR_CS:-1} --pmem pmem.mem || exit 1
 python3 ../bin/mem_banks.py pmem.mem --banks $((ROM_KB / 8)) || exit 1
 
 ###############################################################################
 #                      Setup stimulus                                         #
 ###############################################################################
 
-# Create symlink to stimulus file; drop the panel images of a previous run
-rm -f stimulus.v
+# Create symlink to stimulus file; drop the panel images and the performance
+# report of a previous run
+rm -f stimulus.v perf.csv
 rm -rf frame_log
 mkdir -p frame_log
 ln -s ${STIMULUS_FILE} stimulus.v

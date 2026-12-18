@@ -227,12 +227,18 @@ waive_hdl -add ipdff_registered_feedback \
           -tag CODING_INST_CONNECTED_INPUT_OUTPUT
 
 # ---------------------------------------------------------------------------
-# INHERITED from Belenos: the GPU command FIFO storage is a memory array without
+# INHERITED from Belenos: the GPU command FIFO storage (word and tag arrays, mem
+# and tag_mem) and the DBI driver's pixel FIFO storage are memory arrays without
 # reset by design (LUT RAM on FPGA, flops on ASIC). The pointers and the count
 # are reset; an entry is written before it is read and the head reads 0 while the
-# FIFO is empty. Same waiver as Belenos' own lint (lint/vc_static/waivers.tcl).
+# FIFO is empty. Same waivers as Belenos' own lint (lint/vc_static/waivers.tcl).
 # ---------------------------------------------------------------------------
 waive_hdl -add blns_gpu_fifo_storage_no_reset \
-          -comment "blns_gpu_fifo mem: RAM-style storage array, unreset by design (flush moves pointers only)" \
+          -comment "blns_gpu_fifo mem, tag_mem: RAM-style storage arrays, unreset by design (flush moves pointers only)" \
           -tag {CODING_FF_NO_RST_SET CODING_RST_ASYNC_FF} \
-          -filter {Signal=~*u_gpu/u_fifo/mem*}
+          -filter {Signal=~*u_gpu/u_fifo/*mem*}
+
+waive_hdl -add blns_dbi_fifo_storage_no_reset \
+          -comment "blns_dbi_fifo mem: RAM-style storage array, unreset by design (an entry is written before it is read)" \
+          -tag {CODING_FF_NO_RST_SET CODING_RST_ASYNC_FF} \
+          -filter {Signal=~*blns_dbi_fifo_inst/mem*}

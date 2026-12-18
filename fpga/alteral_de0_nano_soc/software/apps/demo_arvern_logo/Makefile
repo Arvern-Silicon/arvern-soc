@@ -4,7 +4,15 @@ SRCS    = main.c gfx.c scenes.c
 
 # Load MARCH and toolchain configuration from auto-generated file (based on RTL config)
 MARCH_CONFIG_FILE = ../../../sim/rtl_sim/run/march_config.sh
-ifneq ($(wildcard $(MARCH_CONFIG_FILE)),)
+# march_config.sh is written from the RTL by the bitstream build and the simulation; it is
+# generated here when absent (a prebuilt bitstream), so the firmware matches the core.
+MARCH_RTL_FILE    = ../../../rtl/verilog/arvern_fpga.v
+MARCH_GEN         = ../../../sim/rtl_sim/bin/gen_march_config.sh
+ifneq ($(shell test -f $(MARCH_CONFIG_FILE) && echo y),y)
+    $(info Generating $(MARCH_CONFIG_FILE) from $(MARCH_RTL_FILE))
+    $(shell $(MARCH_GEN) $(MARCH_RTL_FILE) $(MARCH_CONFIG_FILE) >/dev/null)
+endif
+ifeq ($(shell test -f $(MARCH_CONFIG_FILE) && echo y),y)
     MARCH_STD  := $(shell bash -c 'source $(MARCH_CONFIG_FILE) && echo $$MARCH_STD')
     MARCH_COMP := $(shell bash -c 'source $(MARCH_CONFIG_FILE) && echo $$MARCH_COMP')
     MABI       := $(shell bash -c 'source $(MARCH_CONFIG_FILE) && echo $${MABI:-ilp32}')
@@ -13,14 +21,7 @@ ifneq ($(wildcard $(MARCH_CONFIG_FILE)),)
     OBJDUMP    := $(shell bash -c 'source $(MARCH_CONFIG_FILE) && echo $$TC_OBJDUMP')
     OBJSIZE    := $(shell bash -c 'source $(MARCH_CONFIG_FILE) && echo $$TC_SIZE')
 else
-    $(warning march_config.sh not found, using default values)
-    MARCH_STD  = rv32i
-    MARCH_COMP = rv32ic
-    MABI       = ilp32
-    CC         = riscv64-unknown-elf-gcc
-    OBJCOPY    = riscv64-unknown-elf-objcopy
-    OBJDUMP    = riscv64-unknown-elf-objdump
-    OBJSIZE    = riscv64-unknown-elf-size
+    $(error $(MARCH_CONFIG_FILE) not found and not generated: check $(MARCH_GEN))
 endif
 
 # Optimization level for test firmware. Overridable so a source-level debug

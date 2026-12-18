@@ -4,6 +4,7 @@
 NO_QUIT=0
 LIB_FLAVOR="lib_default"
 FABRIC_TYPE="FUSED"
+OPT_MODE="area"
 while [[ $# -gt 0 ]]; do
     case $1 in
         -noquit|--noquit|--interactive|-i)
@@ -18,16 +19,27 @@ while [[ $# -gt 0 ]]; do
             FABRIC_TYPE="$2"
             shift 2
             ;;
+        -opt|--opt)
+            OPT_MODE="$2"
+            shift 2
+            ;;
         *)
             echo "Unknown option: $1"
-            echo "Usage: $0 [-noquit|--interactive|-i] [-lib <flavor>] [-fabric <type>]"
+            echo "Usage: $0 [-noquit|--interactive|-i] [-lib <flavor>] [-fabric <type>] [-opt <area|timing>]"
             echo "  -noquit, --noquit, --interactive, -i : Keep dc_shell open after synthesis"
             echo "  -lib <flavor>                        : Select library flavor (default: lib_default)"
             echo "  -fabric <type>                       : Select fabric type (default: FUSED)"
+            echo "  -opt <area|timing>                   : area: timing, then area recovery (default)"
+            echo "                                         timing: every failing path optimised, no area recovery"
             exit 1
             ;;
     esac
 done
+
+if [[ "$OPT_MODE" != "area" && "$OPT_MODE" != "timing" ]]; then
+    echo "Error: unknown optimization mode '${OPT_MODE}' (area or timing)"
+    exit 1
+fi
 
 # Validate library flavor
 if [[ ! -f "./libraries/setup_${LIB_FLAVOR}.tcl" ]]; then
@@ -40,12 +52,19 @@ if [[ ! -f "./libraries/setup_${LIB_FLAVOR}.tcl" ]]; then
     exit 1
 fi
 
+FABRIC_TYPE=$(echo "$FABRIC_TYPE" | tr '[:lower:]' '[:upper:]')
+case "$FABRIC_TYPE" in
+    GENERIC|FUSED|HIPERF) ;;
+    *) echo "ERROR: -fabric must be GENERIC, FUSED or HIPERF (got '$FABRIC_TYPE')"; exit 1 ;;
+esac
+
 rm -rf ./results/*
 
 START_TIME=$SECONDS
 
 # Export variables so synthesis.tcl can read them
 export FABRIC_TYPE
+export OPT_MODE
 export NO_QUIT
 export LIB_FLAVOR
 

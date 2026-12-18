@@ -24,9 +24,8 @@
 // title and artist. Other files are ignored.
 //
 // A module is loaded whole, into the memory nothing else uses while it
-// plays: the FLAC decoder's buffers, the program memory after the program
-// image (below the boot menu's launch routine, its last 256 bytes), and the
-// VRAM's second frame (the screen draws in the first).
+// plays: the FLAC decoder's buffers, then the free area of the SDRAM after
+// .bss (8 MB, link.ld).
 //
 // Playback: the I2S master runs at a fixed 44.08 kHz (MCLK / LRCK ratio 384,
 // the Pmod's D/A needs MCLK). Its TX_LOW interrupt (PLIC source 17, FIFO at
@@ -56,7 +55,7 @@
 // WAV file), retried every 2 s.
 // The status block 'player' (symbol) holds the counters for a debugger.
 //
-// Simulation (-DSIMULATION): RATIO 256 (65.1 kHz) and the long press sixteen
+// Simulation (-DSIMULATION): RATIO 256 (66.1 kHz) and the long press sixteen
 // times shorter; src/audio_player.v puts a small FAT image on the card.
 //----------------------------------------------------------------------------
 
@@ -89,9 +88,9 @@
 #define FS_OUT       (BOARD_HCLK_HZ / (2u * RATIO))
 #define LONG_PRESS   (FS_OUT * 3u / (4u * PRESS_SCALE))  // output samples
 #define TX_THR       4u                     // FIFO refill threshold, words: 12 frames an interrupt, 90 us to answer
-#define RING_N       8192u                  // source frames (32 KB)
-#define CHUNK        4096u                  // bytes per file read
-#define MAX_TRACKS   64u
+#define RING_N       32768u                 // source frames (128 KB, 0.74 s at 44.1 kHz)
+#define CHUNK        16384u                 // bytes per file read
+#define MAX_TRACKS   256u
 #define MUSIC_DIR    "/MEDIA/MUSIC"
 #define CAP_N        1024u                  // output samples kept for the spectrum
 #define DRAW_EVERY   (FS_OUT / 30u)         // output samples between frames
@@ -518,9 +517,9 @@ static uint32_t mp3_open_file(void)
     return 1u;
 }
 
-// A module: loaded whole into the free memory areas, fastest first
-extern uint8_t __rom_end[];
-#define ROM_TOP     (0x20000000u + 160u * 1024u - 256u)
+// A module: loaded whole into the free memory areas (the FLAC decoder's
+// buffers, then the SDRAM area after .bss, link.ld)
+extern uint8_t __xmem_start[], __xmem_end[];
 static char mod_format[8];
 
 static unsigned mod_read(uint8_t *d, unsigned n)
@@ -537,19 +536,17 @@ static int mod_seek(uint32_t at)
 // A module (k: 'm' MOD, 's' S3M, 'x' XM): loaded and started in the mixer
 static uint32_t mod_open(char k)
 {
-    trk_area_t a[3];
+    trk_area_t a[2];
     trk_info_t in;
     uint32_t   fsz;
     a[0].base = flac_buffers(&fsz);
     a[0].size = fsz;
-    a[1].base = (uint8_t *) (((uintptr_t) __rom_end + 3u) & ~(uintptr_t) 3u);
-    a[1].size = ROM_TOP - (uint32_t) (uintptr_t) a[1].base;
-    a[2].base = (uint8_t *) (uintptr_t) (blns_vram8(&blns) + FRAME_PX);
-    a[2].size = FRAME_PX;
+    a[1].base = __xmem_start;
+    a[1].size = (uint32_t) (__xmem_end - __xmem_start);
     const uint32_t fs = (uint32_t) f_size(&file);
-    const int e = (k == 's') ? s3m_load(mod_read, mod_seek, fs, a, 3u, &in)
-                : (k == 'x') ? xm_load(mod_read, fs, a, 3u, &in)
-                             : mod_load(mod_read, fs, a, 3u, &in);
+    const int e = (k == 's') ? s3m_load(mod_read, mod_seek, fs, a, 2u, &in)
+                : (k == 'x') ? xm_load(mod_read, fs, a, 2u, &in)
+                             : mod_load(mod_read, fs, a, 2u, &in);
     if (e)
         return 0u;
     player.rate     = TRK_RATE;
@@ -584,10 +581,13 @@ static unsigned  dev_q = ~0u;
 #define PAD_PAUSE   (USB_BTN_A | USB_BTN_START)
 #define PAD_OUTPUT  USB_BTN_X
 
+// Buttons a debugger holds down (tools/demo_video.py --press)
+volatile uint32_t arv_pad_inject;
+
 // The buttons pressed since the last call; the help line follows the devices
 static uint32_t pad_press(void)
 {
-    uint32_t b = 0;
+    uint32_t b = arv_pad_inject;
     unsigned dev = 0;
     for (unsigned i = 0; i < 2u; i++) {
         (void) usb_hid_service(&usb[i]);

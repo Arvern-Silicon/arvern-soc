@@ -11,15 +11,10 @@
 //----------------------------------------------------------------------------
 // The loader: reads an opened APP.BIN into the program memory and starts it.
 //
-// It lives in the loader block at the top of the program memory (link.ld),
-// with everything it calls: FatFs, the SD-card layer, the SPI driver, the C
-// and compiler support libraries. The rest of the menu sits below and is
-// overwritten by the image, so the caller hands over a quiet board
-// (interrupts off, audio stopped, GPU idle) and the loader never returns:
-// the bytes of the image that land below the block are read straight into
-// place, those over the block go to the SRAM staging area and the launch
-// routine (stub.S) copies them at the end. tools/check_loader.py checks the
-// block calls and reads nothing below it.
+// The image goes to the SDRAM at 0x40000000, below the menu (link.ld): the
+// caller hands over a quiet board (interrupts off, audio stopped, GPU idle)
+// and the loader never returns: it starts the image (stub.S), or stops on
+// an error with the menu in place.
 //----------------------------------------------------------------------------
 #ifndef LOADER_H
 #define LOADER_H
@@ -39,7 +34,7 @@ typedef struct {
     uint32_t apps;
     uint32_t sel;
     uint32_t size;                          // the image being loaded
-    uint32_t staged;                        // its bytes staged (over the loader block)
+    uint32_t staged;                        // 0 (the image goes straight into the SDRAM)
     uint32_t crc;                           // the image's CRC-32 as read
     uint32_t crc_expected;                  // from APP.CRC
 } menu_status_t;

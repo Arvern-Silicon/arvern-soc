@@ -13,7 +13,7 @@
 set architecture riscv:rv32
 set remotetimeout 30
 
-# extended-remote so restart / `monitor reset` behave; server listens on :3333.
+# extended-remote: GDB stays connected after a detach or kill. The server listens on :3333.
 target extended-remote :3333
 
 # --- helpers -----------------------------------------------------------------

@@ -64,7 +64,7 @@ TEXTS = [
     ('txt_b3',      'affine blits  -  blending  -  triangles', 14),
     ('txt_b4',      'DBI, DPI and HDMI  -  hardware cursor', 14),
     # both pages
-    ('txt_git',     'github.com/Arvern-Silicon', 14),
+    ('txt_git',     'arvern-silicon.com', 14),
 ]
 
 

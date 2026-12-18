@@ -22,8 +22,13 @@
 //                             - PLIC
 //                             - AHB-to-APB bridge (64KB at 0x10040000) with
 //                               the board I/O, the PMOD GPIO, the I2S
-//                               serial-audio master, the SPI controller and
-//                               the two USB hosts as APB4 completers
+//                               serial-audio master, the SPI controller,
+//                               the two USB hosts and the I/D-cache
+//                               registers as APB4 completers
+//                             - SDRAM (executable, 0x40000000, uncached alias
+//                               0x50000000) behind the I/D caches
+//                               (sdram_mem_system), the instruction bus split
+//                               in front of the interconnect (ahb_x_split)
 //----------------------------------------------------------------------------
 
 module  ahb_bus_system #(
@@ -42,6 +47,22 @@ parameter [0:0]          PMEM_B_APH_REG = 1'b1,     // Program memory: register 
 parameter                SU_MODE_EN     = 1,        // Core S-mode + U-mode present: S-mode interrupt sources in the ACLINT and PLIC
 parameter                HCLK_HZ        = 33333333, // hclk_i frequency in Hz (the USB hosts' timebase)
 parameter          [1:0] AUDIO_OUT_RST  = 2'd0,     // Board I/O AUDIO_OUT from reset: 0 HDMI, 1 speaker, 2 Pmod I2S2, 3 none
+parameter                SDRAM_CACHE_EN = 1,        // SDRAM behind the I/D caches (1) or two uncached AHB ports (0)
+parameter                SDRAM_NR_CS    = 1,        // SDRAM chips addressed (32 MB each)
+parameter                SDRAM_RD_LAT   = 3,        // SDRAM read capture latency (sdram_mem_system.v)
+parameter                SDRAM_IC_KB    = 16,       // I-cache size (KB)
+parameter                SDRAM_DC_KB    = 16,       // D-cache size (KB)
+parameter                SDRAM_IC_WAYS  = 2,        // I-cache ways
+parameter                SDRAM_DC_WAYS  = 2,        // D-cache ways
+parameter                SDRAM_IC_LINE_WORDS = 8,   // I-cache words per line
+parameter                SDRAM_DC_LINE_WORDS = 8,   // D-cache words per line
+parameter                SDRAM_IC_PF    = 0,        // I-cache next-line prefetch
+parameter                SDRAM_DC_PF    = 0,        // D-cache next-line prefetch
+parameter                SDRAM_DC_WB    = 0,        // D-cache write-back capable (CTRL.WB selects)
+parameter                SDRAM_IC_HIT   = 0,        // I-cache hits: 0 LATE, 1 REG + 8 micro-tags, 2 REG, 3 REG + 16
+parameter                SDRAM_DC_HIT   = 0,        // D-cache hits: 0 LATE, 1 REG + 8 micro-tags, 2 REG, 3 REG + 16
+parameter                SDRAM_DADDR_KEEP = 0,      // experiment: the D-cache's HADDR through a kept net (see below)
+parameter                SDRAM_RD_DELAY = 0,        // experiment: cycles added to the SDRAM read data (sdram_mem_system.v)
 parameter                ASYNC_RST_EN   = 1'b1      // Reset architecture: 1=async active-low reset (default), 0=synchronous reset
 
 ) (
@@ -50,7 +71,12 @@ parameter                ASYNC_RST_EN   = 1'b1      // Reset architecture: 1=asy
 //======================================
 input  wire              hclk_i,
 input  wire              hresetn_i,
+input  wire              porst_n_i,               // power-on reset (SDRAM controller, the caches' memory-port state)
 output wire              hclk_en_o,
+
+// DEBUG
+//======================================
+input  wire              dbg_stoptime_i,          // the core's dcsr.stoptime in Debug Mode: MTIME held
 
 // EXECUTABLE AHB BUS MANAGER INTERFACE
 //========================================
@@ -84,6 +110,30 @@ input  wire              m_nx_hwrite_i,
 output wire       [31:0] m_nx_hrdata_o,
 output wire              m_nx_hready_o,
 output wire              m_nx_hresp_o,
+
+// CORE CACHE SIDEBAND (arvern CACHE_IF_EN = 1)
+//========================================
+input  wire              cache_inst_discard_i,
+input  wire              cache_inst_inval_i,
+output wire              cache_data_wbuf_empty_o,
+input  wire              cache_data_clean_req_i,
+output wire              cache_data_clean_ack_o,
+input  wire              cache_data_wfi_clean_i,  // the core sleeps in WFI (D-cache WFI clean)
+output wire        [1:0] cache_hpm_event_o,       // [0] I-cache, [1] D-cache
+
+// SDRAM (SDRAM0 header): pin registers
+//========================================
+output wire                   sdram_cke_o,
+output wire [SDRAM_NR_CS-1:0] sdram_cs_n_o,
+output wire                   sdram_ras_n_o,
+output wire                   sdram_cas_n_o,
+output wire                   sdram_we_n_o,
+output wire             [1:0] sdram_ba_o,
+output wire            [12:0] sdram_a_o,
+output wire             [1:0] sdram_dqm_o,
+output wire            [15:0] sdram_dq_o,
+output wire            [15:0] sdram_dq_oe_o,
+input  wire            [15:0] sdram_dq_i,
 
 // BOARD I/O -- LED / KEY / SW (USB ports below)
 //========================================
@@ -198,6 +248,7 @@ localparam               SRAM_NX_HADDRW = $clog2(SRAM_NX_SIZE);   // Address wid
 localparam               HAUSER_W       = 1;                      // Width of the HAUSER bus (min value is 1)
 
 localparam               VRAM_SIZE      = VRAM_WORDS*4;           // Belenos VRAM window size (in Bytes)
+localparam               SDRAM_SIZE     = SDRAM_NR_CS*32*1024*1024; // SDRAM size (in Bytes)
 
 // Arbiter Interface
 wire                     m_nx_grant;
@@ -207,9 +258,9 @@ wire                     m_nx_request;
 // (and, below, the Belenos subordinates' address phase) as nets: without it,
 // synthesis shares the manager mux and the address compares with Belenos's
 // VRAM port and places them there, two long routes away from the fabric
-wire               [6:0] s_x_decoder_1hot /* synthesis syn_keep=1 */;
+wire               [7:0] s_x_decoder_1hot /* synthesis syn_keep=1 */;
 wire              [31:0] s_x_decoder_addr /* synthesis syn_keep=1 */;
-wire               [6:0] s_decoder_1hot   /* synthesis syn_keep=1 */;
+wire               [7:0] s_decoder_1hot   /* synthesis syn_keep=1 */;
 wire              [31:0] s_decoder_addr   /* synthesis syn_keep=1 */;
 
 // AHB Subordinate Interfaces
@@ -294,6 +345,44 @@ wire               [2:0] s_blnsv_hsize /* synthesis syn_keep=1 */;
 wire               [1:0] s_blnsv_htrans /* synthesis syn_keep=1 */;
 wire              [31:0] s_blnsv_hwdata;
 wire                     s_blnsv_hwrite /* synthesis syn_keep=1 */;
+
+wire              [31:0] s_sdram_hrdata;
+wire                     s_sdram_hreadyout;
+wire                     s_sdram_hresp;
+wire                     s_sdram_hsel;
+wire              [31:0] s_sdram_haddr;
+wire      [HAUSER_W-1:0] s_sdram_hauser;
+wire               [2:0] s_sdram_hburst;
+wire               [3:0] s_sdram_hmaster;
+wire                     s_sdram_hmastlock;
+wire               [3:0] s_sdram_hprot;
+wire                     s_sdram_hready;
+wire               [2:0] s_sdram_hsize;
+wire               [1:0] s_sdram_htrans;
+wire              [31:0] s_sdram_hwdata;
+wire                     s_sdram_hwrite;
+
+// Instruction bus: the fabric's executable manager port (ahb_x_split) and the
+// SDRAM side (I-cache)
+wire              [31:0] f_x_haddr;
+wire               [2:0] f_x_hburst;
+wire                     f_x_hmastlock;
+wire               [3:0] f_x_hprot;
+wire               [2:0] f_x_hsize;
+wire      [HAUSER_W-1:0] f_x_hauser;
+wire               [1:0] f_x_htrans;
+wire                     f_x_hwrite;
+wire              [31:0] f_x_hrdata;
+wire                     f_x_hready;
+wire                     f_x_hresp;
+wire                     x_split_hclk_en;
+wire                     i_sdram_sel;
+wire                     i_sdram_hsel;
+wire                     i_sdram_hready;
+wire              [31:0] i_sdram_hrdata;
+wire                     i_sdram_hreadyout;
+wire                     i_sdram_hresp;
+wire                     s_sdram_hclk_en;
 
 wire              [31:0] s_plic_hrdata;
 wire                     s_plic_hreadyout;
@@ -384,8 +473,51 @@ wire               [1:0] audio_out;               // board I/O AUDIO_OUT: 0 HDMI
 wire           [3*16-1:0] gpio_pmod_alt_act_unused;  // functions 1-3 (ALT_NR=1: always 0)
 
 //=============================================================================
-// 2)  FUSED AHB INTERCONNECT
+// 2)  INSTRUCTION BUS SPLIT AND FUSED AHB INTERCONNECT
 //=============================================================================
+//
+// The fused fabric's executable side is the program memory only (its
+// controllers drive macro pins); the SDRAM is an AHB subordinate. Fetches of
+// the SDRAM region (and its uncached alias) are split off in front of the
+// fabric, to the I-cache; the fabric sees the rest.
+//
+assign i_sdram_sel = (((m_x_haddr_i >= 32'h40000000) & (m_x_haddr_i < (32'h40000000 + SDRAM_SIZE))) |
+                      ((m_x_haddr_i >= 32'h50000000) & (m_x_haddr_i < (32'h50000000 + SDRAM_SIZE))));
+
+ahb_x_split #(.HAUSER_W(HAUSER_W), .ASYNC_RST_EN(ASYNC_RST_EN)) ahb_x_split_inst (
+    .hclk_i                ( hclk_i                                    ),
+    .hresetn_i             ( hresetn_i                                 ),
+    .hclk_en_o             ( x_split_hclk_en                           ),
+    .sel_i                 ( i_sdram_sel                               ),
+    .m_haddr_i             ( m_x_haddr_i                               ),
+    .m_hburst_i            ( m_x_hburst_i                              ),
+    .m_hmastlock_i         ( m_x_hmastlock_i                           ),
+    .m_hprot_i             ( m_x_hprot_i                               ),
+    .m_hsize_i             ( m_x_hsize_i                               ),
+    .m_hauser_i            ( m_x_hsmode_i                              ),
+    .m_htrans_i            ( m_x_htrans_i                              ),
+    .m_hwrite_i            ( m_x_hwrite_i                              ),
+    .m_hrdata_o            ( m_x_hrdata_o                              ),
+    .m_hready_o            ( m_x_hready_o                              ),
+    .m_hresp_o             ( m_x_hresp_o                               ),
+    .f_haddr_o             ( f_x_haddr                                 ),
+    .f_hburst_o            ( f_x_hburst                                ),
+    .f_hmastlock_o         ( f_x_hmastlock                             ),
+    .f_hprot_o             ( f_x_hprot                                 ),
+    .f_hsize_o             ( f_x_hsize                                 ),
+    .f_hauser_o            ( f_x_hauser                                ),
+    .f_htrans_o            ( f_x_htrans                                ),
+    .f_hwrite_o            ( f_x_hwrite                                ),
+    .f_hrdata_i            ( f_x_hrdata                                ),
+    .f_hready_i            ( f_x_hready                                ),
+    .f_hresp_i             ( f_x_hresp                                 ),
+    .s_hsel_o              ( i_sdram_hsel                              ),
+    .s_hready_o            ( i_sdram_hready                            ),
+    .s_hrdata_i            ( i_sdram_hrdata                            ),
+    .s_hreadyout_i         ( i_sdram_hreadyout                         ),
+    .s_hresp_i             ( i_sdram_hresp                             )
+);
+wire                     m_x_hwdata_unused = |m_x_hwdata_i;           // fetches only
 //
 // The fused interconnect absorbs the program-memory controller; its macro is
 // wired directly to it through the sram_* ports. Everything else, including
@@ -394,7 +526,7 @@ wire           [3*16-1:0] gpio_pmod_alt_act_unused;  // functions 1-3 (ALT_NR=1:
 ahb_interconnect_fused #(.NR_M             (1),                       // Number of non-executable AHB Managers
                          .NR_S_X_ROM       (0),                       // No ROM controllers (ROM-less executable space)
                          .NR_S_X_SRAM      (1),                       // One fused SRAM controller: pmem @0x20000000
-                         .NR_S_NX          (6),                       // Number of AHB Subordinates in non-executable space (SRAM-NX + APB bridge + ACLINT + Belenos regs/VRAM + PLIC)
+                         .NR_S_NX          (7),                       // Number of AHB Subordinates in non-executable space (SRAM-NX + APB bridge + ACLINT + Belenos regs/VRAM + PLIC + SDRAM)
                          .M_NX_HMASTER_TAG (4'h8),                    // Data port tag (data_hmaster_o) on HMASTER[3]
                          .HAUSER_W         (HAUSER_W),                // Width of the HAUSER bus (min value is 1)
                          .FIXED_B_PRIO     (FIXED_B_PRIO),            // Arbitration scheme: 0=round-robin, 1=fixed Port-B priority
@@ -409,18 +541,18 @@ ahb_interconnect_fused #(.NR_M             (1),                       // Number 
     .hclk_en_o             ( interconnect_hclk_en                      ),
 
 // EXECUTABLE AHB BUS MANAGER INTERFACE
-    .m_x_haddr_i           ( m_x_haddr_i                               ),
-    .m_x_hauser_i          ( m_x_hsmode_i                              ),
-    .m_x_hburst_i          ( m_x_hburst_i                              ),
-    .m_x_hmastlock_i       ( m_x_hmastlock_i                           ),
-    .m_x_hprot_i           ( m_x_hprot_i                               ),
-    .m_x_hsize_i           ( m_x_hsize_i                               ),
-    .m_x_htrans_i          ( m_x_htrans_i                              ),
-    .m_x_hwdata_i          ( m_x_hwdata_i                              ),
-    .m_x_hwrite_i          ( m_x_hwrite_i                              ),
-    .m_x_hrdata_o          ( m_x_hrdata_o                              ),
-    .m_x_hready_o          ( m_x_hready_o                              ),
-    .m_x_hresp_o           ( m_x_hresp_o                               ),
+    .m_x_haddr_i           ( f_x_haddr                                 ),
+    .m_x_hauser_i          ( f_x_hauser                                ),
+    .m_x_hburst_i          ( f_x_hburst                                ),
+    .m_x_hmastlock_i       ( f_x_hmastlock                             ),
+    .m_x_hprot_i           ( f_x_hprot                                 ),
+    .m_x_hsize_i           ( f_x_hsize                                 ),
+    .m_x_htrans_i          ( f_x_htrans                                ),
+    .m_x_hwdata_i          ( 32'h0                                     ),
+    .m_x_hwrite_i          ( f_x_hwrite                                ),
+    .m_x_hrdata_o          ( f_x_hrdata                                ),
+    .m_x_hready_o          ( f_x_hready                                ),
+    .m_x_hresp_o           ( f_x_hresp                                 ),
 
 // NON-EXECUTABLE AHB MANAGER INTERFACES
     .m_nx_haddr_i          ( m_nx_haddr_i                              ),
@@ -465,21 +597,21 @@ ahb_interconnect_fused #(.NR_M             (1),                       // Number 
     .sram_wen_o            ( pmem_wen                                  ),
 
 // NON-EXECUTABLE AHB SUBORDINATE INTERFACES
-    .s_nx_hrdata_i         ({s_plic_hrdata,     s_blnsv_hrdata,    s_blnsr_hrdata,    s_aclint_hrdata,    s_apb_hrdata,    s_sram_nx_hrdata    }),
-    .s_nx_hreadyout_i      ({s_plic_hreadyout,  s_blnsv_hreadyout, s_blnsr_hreadyout, s_aclint_hreadyout, s_apb_hreadyout, s_sram_nx_hreadyout }),
-    .s_nx_hresp_i          ({s_plic_hresp,      s_blnsv_hresp,     s_blnsr_hresp,     s_aclint_hresp,     s_apb_hresp,     s_sram_nx_hresp     }),
-    .s_nx_haddr_o          ({s_plic_haddr,      s_blnsv_haddr,     s_blnsr_haddr,     s_aclint_haddr,     s_apb_haddr,     s_sram_nx_haddr     }),
-    .s_nx_hauser_o         ({s_plic_hauser,     s_blnsv_hauser,    s_blnsr_hauser,    s_aclint_hauser,    s_apb_hauser,    s_sram_nx_hauser    }),
-    .s_nx_hburst_o         ({s_plic_hburst,     s_blnsv_hburst,    s_blnsr_hburst,    s_aclint_hburst,    s_apb_hburst,    s_sram_nx_hburst    }),
-    .s_nx_hmaster_o        ({s_plic_hmaster,    s_blnsv_hmaster,   s_blnsr_hmaster,   s_aclint_hmaster,   s_apb_hmaster,   s_sram_nx_hmaster   }),
-    .s_nx_hmastlock_o      ({s_plic_hmastlock,  s_blnsv_hmastlock, s_blnsr_hmastlock, s_aclint_hmastlock, s_apb_hmastlock, s_sram_nx_hmastlock }),
-    .s_nx_hprot_o          ({s_plic_hprot,      s_blnsv_hprot,     s_blnsr_hprot,     s_aclint_hprot,     s_apb_hprot,     s_sram_nx_hprot     }),
-    .s_nx_hready_o         ({s_plic_hready,     s_blnsv_hready,    s_blnsr_hready,    s_aclint_hready,    s_apb_hready,    s_sram_nx_hready    }),
-    .s_nx_hsel_o           ({s_plic_hsel,       s_blnsv_hsel,      s_blnsr_hsel,      s_aclint_hsel,      s_apb_hsel,      s_sram_nx_hsel      }),
-    .s_nx_hsize_o          ({s_plic_hsize,      s_blnsv_hsize,     s_blnsr_hsize,     s_aclint_hsize,     s_apb_hsize,     s_sram_nx_hsize     }),
-    .s_nx_htrans_o         ({s_plic_htrans,     s_blnsv_htrans,    s_blnsr_htrans,    s_aclint_htrans,    s_apb_htrans,    s_sram_nx_htrans    }),
-    .s_nx_hwdata_o         ({s_plic_hwdata,     s_blnsv_hwdata,    s_blnsr_hwdata,    s_aclint_hwdata,    s_apb_hwdata,    s_sram_nx_hwdata    }),
-    .s_nx_hwrite_o         ({s_plic_hwrite,     s_blnsv_hwrite,    s_blnsr_hwrite,    s_aclint_hwrite,    s_apb_hwrite,    s_sram_nx_hwrite    })
+    .s_nx_hrdata_i         ({s_sdram_hrdata, s_plic_hrdata,     s_blnsv_hrdata,    s_blnsr_hrdata,    s_aclint_hrdata,    s_apb_hrdata,    s_sram_nx_hrdata    }),
+    .s_nx_hreadyout_i      ({s_sdram_hreadyout, s_plic_hreadyout,  s_blnsv_hreadyout, s_blnsr_hreadyout, s_aclint_hreadyout, s_apb_hreadyout, s_sram_nx_hreadyout }),
+    .s_nx_hresp_i          ({s_sdram_hresp, s_plic_hresp,      s_blnsv_hresp,     s_blnsr_hresp,     s_aclint_hresp,     s_apb_hresp,     s_sram_nx_hresp     }),
+    .s_nx_haddr_o          ({s_sdram_haddr, s_plic_haddr,      s_blnsv_haddr,     s_blnsr_haddr,     s_aclint_haddr,     s_apb_haddr,     s_sram_nx_haddr     }),
+    .s_nx_hauser_o         ({s_sdram_hauser, s_plic_hauser,     s_blnsv_hauser,    s_blnsr_hauser,    s_aclint_hauser,    s_apb_hauser,    s_sram_nx_hauser    }),
+    .s_nx_hburst_o         ({s_sdram_hburst, s_plic_hburst,     s_blnsv_hburst,    s_blnsr_hburst,    s_aclint_hburst,    s_apb_hburst,    s_sram_nx_hburst    }),
+    .s_nx_hmaster_o        ({s_sdram_hmaster, s_plic_hmaster,    s_blnsv_hmaster,   s_blnsr_hmaster,   s_aclint_hmaster,   s_apb_hmaster,   s_sram_nx_hmaster   }),
+    .s_nx_hmastlock_o      ({s_sdram_hmastlock, s_plic_hmastlock,  s_blnsv_hmastlock, s_blnsr_hmastlock, s_aclint_hmastlock, s_apb_hmastlock, s_sram_nx_hmastlock }),
+    .s_nx_hprot_o          ({s_sdram_hprot, s_plic_hprot,      s_blnsv_hprot,     s_blnsr_hprot,     s_aclint_hprot,     s_apb_hprot,     s_sram_nx_hprot     }),
+    .s_nx_hready_o         ({s_sdram_hready, s_plic_hready,     s_blnsv_hready,    s_blnsr_hready,    s_aclint_hready,    s_apb_hready,    s_sram_nx_hready    }),
+    .s_nx_hsel_o           ({s_sdram_hsel, s_plic_hsel,       s_blnsv_hsel,      s_blnsr_hsel,      s_aclint_hsel,      s_apb_hsel,      s_sram_nx_hsel      }),
+    .s_nx_hsize_o          ({s_sdram_hsize, s_plic_hsize,      s_blnsv_hsize,     s_blnsr_hsize,     s_aclint_hsize,     s_apb_hsize,     s_sram_nx_hsize     }),
+    .s_nx_htrans_o         ({s_sdram_htrans, s_plic_htrans,     s_blnsv_htrans,    s_blnsr_htrans,    s_aclint_htrans,    s_apb_htrans,    s_sram_nx_htrans    }),
+    .s_nx_hwdata_o         ({s_sdram_hwdata, s_plic_hwdata,     s_blnsv_hwdata,    s_blnsr_hwdata,    s_aclint_hwdata,    s_apb_hwdata,    s_sram_nx_hwdata    }),
+    .s_nx_hwrite_o         ({s_sdram_hwrite, s_plic_hwrite,     s_blnsv_hwrite,    s_blnsr_hwrite,    s_aclint_hwrite,    s_apb_hwrite,    s_sram_nx_hwrite    })
 );
 
 // Slice the fused fabric's 30-bit word address down to the macro's
@@ -494,12 +626,12 @@ assign pmem_addr   = pmem_addr_full  [ROM_ADDRW-1:0];
 // No arbitration, only one NX master
 assign m_nx_grant = m_nx_request;
 
-ahb_decoder #(.ROM_SIZE(ROM_SIZE), .SRAM_NX_SIZE(SRAM_NX_SIZE), .VRAM_SIZE(VRAM_SIZE)) ahb_decoder_x_inst (
+ahb_decoder #(.ROM_SIZE(ROM_SIZE), .SRAM_NX_SIZE(SRAM_NX_SIZE), .VRAM_SIZE(VRAM_SIZE), .SDRAM_SIZE(SDRAM_SIZE)) ahb_decoder_x_inst (
     .decoder_addr_i        ( s_x_decoder_addr                          ),
     .decoder_1hot_o        ( s_x_decoder_1hot                          )
 );
 
-ahb_decoder #(.ROM_SIZE(ROM_SIZE), .SRAM_NX_SIZE(SRAM_NX_SIZE), .VRAM_SIZE(VRAM_SIZE)) ahb_decoder_inst   (
+ahb_decoder #(.ROM_SIZE(ROM_SIZE), .SRAM_NX_SIZE(SRAM_NX_SIZE), .VRAM_SIZE(VRAM_SIZE), .SDRAM_SIZE(SDRAM_SIZE)) ahb_decoder_inst   (
 
     .decoder_addr_i        ( s_decoder_addr                            ),
     .decoder_1hot_o        ( s_decoder_1hot                            )
@@ -582,16 +714,18 @@ sram_bram #(.MEM_ADDRW(SRAM_NX_ADDRW), .MEM_BANKS(SRAM_NX_SIZE / 8192), .ASYNC_R
 // 6) AHB-TO-APB BRIDGE
 //=============================================================================
 //
-//   64KB at 0x10040000 (decoder bit 2). Six APB4 completers, 4KB each:
+//   64KB at 0x10040000 (decoder bit 2). Eight APB4 completers, 4KB each:
 //     0x10040000  board I/O                  (psel[0])
 //     0x10041000  GPIO (PMOD0, PMOD1)        (psel[1])
 //     0x10042000  I2S serial-audio master    (psel[4])
 //     0x10043000  USB host, USB-A J15        (psel[2])
 //     0x10044000  USB host, USB-A J16        (psel[3])
 //     0x10045000  SPI controller, microSD    (psel[5])
+//     0x10046000  I-cache registers          (psel[6])
+//     0x10047000  D-cache registers          (psel[7])
 //   The rest of the window answers with the AHB ERROR response. PCLK = HCLK.
 //
-localparam               APB_NR         = 6;
+localparam               APB_NR         = 8;
 
 wire        [APB_NR-1:0] apb_psel;
 wire              [15:0] apb_paddr;
@@ -608,8 +742,8 @@ wire        [APB_NR-1:0] apb_pslverr;
 
 ahb_apb_bridge #(.SLV_NR       (APB_NR),
                  .ADDRW        (16),
-                 .SLV_BASE     ({16'h5000, 16'h2000, 16'h4000, 16'h3000, 16'h1000, 16'h0000}),
-                 .SLV_AW       ({5'd12,    5'd12,    5'd12,    5'd12,    5'd12,    5'd12   }),
+                 .SLV_BASE     ({16'h7000, 16'h6000, 16'h5000, 16'h2000, 16'h4000, 16'h3000, 16'h1000, 16'h0000}),
+                 .SLV_AW       ({5'd12,    5'd12,    5'd12,    5'd12,    5'd12,    5'd12,    5'd12,    5'd12   }),
                  .ASYNC_RST_EN (ASYNC_RST_EN)) ahb_apb_bridge_inst (
 
 // AHB CLOCK & RESET
@@ -711,6 +845,7 @@ ahb_aclint #(.SU_MODE_EN    (SU_MODE_EN),              // S-mode software IRQ (S
     .hclk_aon_i            ( hclk_aon_i                                ),
     .hclk_aon_en_i         ( 1'b1                                      ),  // hclk_aon_i is free-running in this example (no deep-sleep oscillator controller)
     .scan_mode_i           ( 1'b0                                      ),  // functional mode; no DFT insertion at this level
+    .dbg_stoptime_i        ( dbg_stoptime_i                            ),  // MTIME held while the core is halted with dcsr.stoptime
     .hresetn_i             ( hresetn_i                                 ),
     .hclk_en_o             ( s_aclint_hclk_en                          ),
     .mtimer_wake_lf_o      ( aclint_mtimer_wake_lf                     ),
@@ -743,6 +878,120 @@ ahb_aclint #(.SU_MODE_EN    (SU_MODE_EN),              // S-mode software IRQ (S
     .time_gnt_o            ( aclint_time_gnt_o                         ),
     .time_val_o            ( aclint_time_val_o                         )
 );
+
+
+//=============================================================================
+// 7b) SDRAM: I/D CACHES AND CONTROLLER
+//=============================================================================
+//
+//   Data side: decoder bit 7, 0x40000000 (cached) and 0x50000000 (uncached
+//   alias, HADDR bit 28), SDRAM_SIZE each. Instruction side: the same region
+//   from ahb_x_split. Registers: APB completers 6 (I-cache) and 7 (D-cache).
+// SDRAM_DADDR_KEEP (experiment, default 0): the D-cache registers HADDR in its
+// address phase, as the fused program-memory controller does for its data
+// port (PMEM_B_APH_REG): Gowin synthesis merges the two registers into the
+// D-cache's, a long route away from the program-memory macros (a kept net in
+// front of the D-cache's HADDR did not stop it). The D-cache's HADDR gated
+// with its select: the two registers no longer load the same value, and the
+// cache only uses HADDR with its select.
+wire              [31:0] s_sdram_haddr_dc;
+generate
+    if (SDRAM_DADDR_KEEP != 0) begin : g_daddr_keep
+        wire [31:0] haddr_k /* synthesis syn_keep=1 */;
+        assign haddr_k = s_sdram_haddr & {32{s_sdram_hsel}};
+        assign s_sdram_haddr_dc = haddr_k;
+    end else begin : g_daddr
+        assign s_sdram_haddr_dc = s_sdram_haddr;
+    end
+endgenerate
+
+sdram_mem_system #(.CACHE_EN     ( SDRAM_CACHE_EN ),
+                   .NR_CS        ( SDRAM_NR_CS    ),
+                   .RD_LAT       ( SDRAM_RD_LAT   ),
+                   .RD_DELAY     ( SDRAM_RD_DELAY ),
+                   .IC_KB        ( SDRAM_IC_KB    ),
+                   .DC_KB        ( SDRAM_DC_KB    ),
+                   .IC_WAYS      ( SDRAM_IC_WAYS  ),
+                   .DC_WAYS      ( SDRAM_DC_WAYS  ),
+                   .IC_LINE_WORDS( SDRAM_IC_LINE_WORDS ),
+                   .DC_LINE_WORDS( SDRAM_DC_LINE_WORDS ),
+                   .IC_PF        ( SDRAM_IC_PF    ),
+                   .DC_PF        ( SDRAM_DC_PF    ),
+                   .DC_WB        ( SDRAM_DC_WB    ),
+                   .IC_HIT       ( SDRAM_IC_HIT   ),
+                   .DC_HIT       ( SDRAM_DC_HIT   ),
+                   .SU_MODE_EN   ( SU_MODE_EN     ),
+                   .ASYNC_RST_EN ( ASYNC_RST_EN   )) sdram_mem_inst (
+    .hclk_i                  ( hclk_i                       ),
+    .hresetn_i               ( hresetn_i                    ),
+    .porst_n_i               ( porst_n_i                    ),
+    .hclk_en_o               ( s_sdram_hclk_en              ),
+
+    .i_hsel_i                ( i_sdram_hsel                 ),
+    .i_haddr_i               ( m_x_haddr_i                  ),
+    .i_htrans_i              ( m_x_htrans_i                 ),
+    .i_hsize_i               ( m_x_hsize_i                  ),
+    .i_hwrite_i              ( m_x_hwrite_i                 ),
+    .i_hprot_i               ( m_x_hprot_i                  ),
+    .i_hready_i              ( i_sdram_hready               ),
+    .i_hreadyout_o           ( i_sdram_hreadyout            ),
+    .i_hrdata_o              ( i_sdram_hrdata               ),
+    .i_hresp_o               ( i_sdram_hresp                ),
+
+    .d_hsel_i                ( s_sdram_hsel                 ),
+    .d_haddr_i               ( s_sdram_haddr_dc             ),
+    .d_htrans_i              ( s_sdram_htrans               ),
+    .d_hsize_i               ( s_sdram_hsize                ),
+    .d_hwrite_i              ( s_sdram_hwrite               ),
+    .d_hprot_i               ( s_sdram_hprot                ),
+    .d_hmaster_i             ( s_sdram_hmaster              ),
+    .d_hwdata_i              ( s_sdram_hwdata               ),
+    .d_hready_i              ( s_sdram_hready               ),
+    .d_hreadyout_o           ( s_sdram_hreadyout            ),
+    .d_hrdata_o              ( s_sdram_hrdata               ),
+    .d_hresp_o               ( s_sdram_hresp                ),
+
+    .ic_psel_i               ( apb_psel[6]                  ),
+    .dc_psel_i               ( apb_psel[7]                  ),
+    .penable_i               ( apb_penable                  ),
+    .paddr_i                 ( apb_paddr[7:0]               ),
+    .pwrite_i                ( apb_pwrite                   ),
+    .pwdata_i                ( apb_pwdata                   ),
+    .pstrb_i                 ( apb_pstrb                    ),
+    .pprot_i                 ( apb_pprot                    ),
+    .psmode_i                ( apb_psmode                   ),
+    .ic_prdata_o             ( apb_prdata[223:192]          ),
+    .ic_pready_o             ( apb_pready[6]                ),
+    .ic_pslverr_o            ( apb_pslverr[6]               ),
+    .dc_prdata_o             ( apb_prdata[255:224]          ),
+    .dc_pready_o             ( apb_pready[7]                ),
+    .dc_pslverr_o            ( apb_pslverr[7]               ),
+
+    .cache_inst_discard_i    ( cache_inst_discard_i         ),
+    .cache_inst_inval_i      ( cache_inst_inval_i           ),
+    .cache_data_wbuf_empty_o ( cache_data_wbuf_empty_o      ),
+    .cache_data_clean_req_i  ( cache_data_clean_req_i       ),
+    .cache_data_clean_ack_o  ( cache_data_clean_ack_o       ),
+    .cache_data_wfi_clean_i  ( cache_data_wfi_clean_i       ),
+    .hpm_event_o             ( cache_hpm_event_o            ),
+
+    .sdram_cke_o             ( sdram_cke_o                  ),
+    .sdram_cs_n_o            ( sdram_cs_n_o                 ),
+    .sdram_ras_n_o           ( sdram_ras_n_o                ),
+    .sdram_cas_n_o           ( sdram_cas_n_o                ),
+    .sdram_we_n_o            ( sdram_we_n_o                 ),
+    .sdram_ba_o              ( sdram_ba_o                   ),
+    .sdram_a_o               ( sdram_a_o                    ),
+    .sdram_dqm_o             ( sdram_dqm_o                  ),
+    .sdram_dq_o              ( sdram_dq_o                   ),
+    .sdram_dq_oe_o           ( sdram_dq_oe_o                ),
+    .sdram_dq_i              ( sdram_dq_i                   )
+);
+
+// Fully-unused subordinate sideband fields (SDRAM data side)
+wire      [HAUSER_W-1:0] s_sdram_hauser_unused       = s_sdram_hauser;
+wire               [2:0] s_sdram_hburst_unused       = s_sdram_hburst;
+wire                     s_sdram_hmastlock_unused    = s_sdram_hmastlock;
 
 
 //=============================================================================
@@ -1122,7 +1371,7 @@ apb_usb_host #(.CLK_HZ           (HCLK_HZ),                 // the bus clock is 
     .pstrb_i               ( apb_pstrb                                 ),
     .pprot_i               ( apb_pprot                                 ),
     .psmode_i              ( apb_psmode                                ),
-    .prdata_o              ( apb_prdata[127:96]                         ),
+    .prdata_o              ( apb_prdata[127:96]                        ),
     .pready_o              ( apb_pready[3]                             ),
     .pslverr_o             ( apb_pslverr[3]                            ),
 
@@ -1153,7 +1402,9 @@ assign  hclk_en_o       =   interconnect_hclk_en  |
                             apb_spi_pclk_en       |
                             s_aclint_hclk_en      |
                             s_blns_hclk_en        |
-                            s_plic_hclk_en        ;
+                            s_plic_hclk_en        |
+                            x_split_hclk_en       |
+                            s_sdram_hclk_en       ;
 
 
 //=============================================================================
@@ -1171,7 +1422,7 @@ assign  hclk_en_o       =   interconnect_hclk_en  |
 wire                     aclint_mtimer_wake_lf_unused  = aclint_mtimer_wake_lf;
 
 // Unused decoder/address slices
-wire               [5:0] s_x_decoder_1hot_6_1_unused   = s_x_decoder_1hot[6:1];
+wire               [6:0] s_x_decoder_1hot_7_1_unused   = s_x_decoder_1hot[7:1];
 wire              [16:0] s_sram_nx_haddr_31_15_unused  = s_sram_nx_haddr[31:15];
 wire              [15:0] s_apb_haddr_31_16_unused      = s_apb_haddr[31:16];
 wire              [15:0] s_aclint_haddr_31_16_unused   = s_aclint_haddr[31:16];

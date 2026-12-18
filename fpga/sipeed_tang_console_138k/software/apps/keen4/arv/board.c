@@ -29,6 +29,7 @@
 #include "ahb_aclint.h"
 #include "usb_hid.h"
 #include "tang_video.h"
+#include "tang_menu.h"
 #include "tang.h"
 
 uint8_t *const arv_vram = (uint8_t *) BOARD_VRAM_BASE;
@@ -52,6 +53,11 @@ int arv_chdir(const char *path)
     return f_chdir(path) == FR_OK ? 0 : -1;
 }
 
+#ifdef SIM_PERF
+volatile uint32_t trace_mark;                   /* the bench's frame marker (perf_marks.v, -frames A:B) */
+volatile uint32_t trace_wait;                   /* ... and its wait marker */
+#endif
+
 /* Between frames: the HDMI hot plug; in the simulation build every tenth
  * frame on the TTY, with the machine time */
 void arv_board_poll(void)
@@ -59,6 +65,9 @@ void arv_board_poll(void)
 #ifdef SIMULATION
     static uint32_t presents;
 
+#ifdef SIM_PERF
+    trace_mark = presents + 1u;
+#endif
     if (++presents % 10u == 0u)
         arv_printf("keen4: present %u at %u ms\n", (unsigned) presents,
                    (unsigned) (aclint_mtime_lo(&aclint) / (BOARD_MTIME_HZ / 1000u)));
@@ -70,6 +79,14 @@ void arv_halt(void)
 {
     for (;;)
         ;
+}
+
+/* The GPU's last drawing done (gfx_wait: a command list still recording is
+ * called first), then back to the boot menu */
+void arv_quit(void)
+{
+    gfx_wait();
+    tang_return_to_menu();
 }
 
 /*------------------------------- start --------------------------------------*/
@@ -157,5 +174,5 @@ int main(void)
         for (;;)
             ;
     }
-    return keen_main((int) (sizeof(argv) / sizeof(argv[0])) - 1, argv);
+    arv_exit(keen_main((int) (sizeof(argv) / sizeof(argv[0])) - 1, argv));
 }

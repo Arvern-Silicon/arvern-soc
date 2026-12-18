@@ -17,7 +17,9 @@
 #
 # --transpose shows the image as the frame buffer that Belenos scans with
 # DISP_CFG.CL_SWAP (panel row = frame-buffer x). Unwritten (x) pixels are
-# drawn black. No dependency beyond the Python standard library.
+# drawn black. A dump of the HDMI frame (720 x 480 or 640 x 480 pixels) takes
+# that geometry whatever -W/-H say. No dependency beyond the Python standard
+# library.
 #----------------------------------------------------------------------------
 import argparse
 import struct
@@ -56,8 +58,13 @@ def write_png(path, width, height, rows):
         f.write(chunk(b'IEND', b''))
 
 
+HDMI_SIZES = {720 * 480: (720, 480), 640 * 480: (640, 480)}
+
+
 def convert(path, w, h, transpose, scale):
     vals = read_hex(path)
+    if len(vals) != w * h and len(vals) in HDMI_SIZES:
+        w, h = HDMI_SIZES[len(vals)]
     vals += [0] * (w * h - len(vals))
     px = [rgb565(v) for v in vals[:w * h]]
     if transpose:

@@ -12,10 +12,11 @@
 // File Name          : PLL.v
 // Module Description : Behavioural model of the Gowin GW5A PLL primitive, for
 //                      simulation and lint; the Gowin tools supply the
-//                      primitive itself. Models the static configuration only:
-//                      CLKOUT0-CLKOUT2 at f_in * (MDIV_SEL + MDIV_FRAC_SEL / 8)
-//                      * FBDIV_SEL / (IDIV_SEL * ODIVn_SEL), CLKOUT1/CLKOUT2 delayed by
-//                      CLKOUTn_PE_COARSE VCO periods, LOCK after 16 input
+//                      primitive itself. Models CLKOUT0-CLKOUT3 at f_in *
+//                      (MDIV_SEL + MDIV_FRAC_SEL / 8) * FBDIV_SEL / (IDIV_SEL *
+//                      ODIVn_SEL), CLKOUT1-CLKOUT3 delayed by CLKOUTn_PE_COARSE +
+//                      CLKOUTn_PE_FINE / 8 VCO periods (static phases only: no
+//                      dynamic phase shift), LOCK after 16 input
 //                      cycles. The input period is measured, not read from
 //                      FCLKIN. The other outputs stay low.
 //----------------------------------------------------------------------------
@@ -168,38 +169,82 @@ module PLL #(
 
 realtime t_in;
 realtime t_vco;
+realtime t_ref;
 reg      clk0;
 reg      clk1;
 reg      clk2;
+reg      clk3;
 reg      lock_q;
 integer  n_in;
+
+// Phase of CLKOUT1-3 in 1/8 VCO periods
+localparam integer PH1 = CLKOUT1_PE_COARSE * 8 + CLKOUT1_PE_FINE;
+localparam integer PH2 = CLKOUT2_PE_COARSE * 8 + CLKOUT2_PE_FINE;
+localparam integer PH3 = CLKOUT3_PE_COARSE * 8 + CLKOUT3_PE_FINE;
 
 initial begin
     clk0   = 1'b0;
     clk1   = 1'b0;
     clk2   = 1'b0;
+    clk3   = 1'b0;
     lock_q = 1'b0;
     n_in   = 0;
     @(posedge CLKIN); t_in = $realtime;
     @(posedge CLKIN); t_in = $realtime - t_in;
     t_vco = t_in * IDIV_SEL / ((MDIV_SEL + MDIV_FRAC_SEL / 8.0) * FBDIV_SEL);
+    t_ref = $realtime;
     fork
-        forever begin
-            clk0 = 1'b1; #(t_vco * ODIV0_SEL / 2.0);
-            clk0 = 1'b0; #(t_vco * ODIV0_SEL / 2.0);
-        end
-        begin
-            #(t_vco * CLKOUT1_PE_COARSE);
+        // every rising edge at t_ref + n periods (+ its phase for CLKOUT1-3): absolute
+        // times, so that the rounding of the delays never makes the outputs drift apart
+        begin : g_out0
+            integer  n;
+            realtime tn;
+            n = 0;
             forever begin
-                clk1 = 1'b1; #(t_vco * ODIV1_SEL / 2.0);
-                clk1 = 1'b0; #(t_vco * ODIV1_SEL / 2.0);
+                tn = t_ref + n * t_vco * ODIV0_SEL;
+                if (tn > $realtime) #(tn - $realtime);
+                clk0 = 1'b1;
+                #(t_vco * ODIV0_SEL / 2.0); clk0 = 1'b0;
+                n = n + 1;
             end
         end
-        begin
-            #(t_vco * CLKOUT2_PE_COARSE);
+        begin : g_out1
+            integer  n;
+            realtime tn;
+            n = 0;
             forever begin
-                clk2 = 1'b1; #(t_vco * ODIV2_SEL / 2.0);
-                clk2 = 1'b0; #(t_vco * ODIV2_SEL / 2.0);
+                tn = t_ref + n * t_vco * ODIV1_SEL + PH1 * t_vco / 8.0;
+                if (tn > $realtime) begin
+                    #(tn - $realtime); clk1 = 1'b1;
+                    #(t_vco * ODIV1_SEL / 2.0); clk1 = 1'b0;
+                end
+                n = n + 1;
+            end
+        end
+        begin : g_out2
+            integer  n;
+            realtime tn;
+            n = 0;
+            forever begin
+                tn = t_ref + n * t_vco * ODIV2_SEL + PH2 * t_vco / 8.0;
+                if (tn > $realtime) begin
+                    #(tn - $realtime); clk2 = 1'b1;
+                    #(t_vco * ODIV2_SEL / 2.0); clk2 = 1'b0;
+                end
+                n = n + 1;
+            end
+        end
+        begin : g_out3
+            integer  n;
+            realtime tn;
+            n = 0;
+            forever begin
+                tn = t_ref + n * t_vco * ODIV3_SEL + PH3 * t_vco / 8.0;
+                if (tn > $realtime) begin
+                    #(tn - $realtime); clk3 = 1'b1;
+                    #(t_vco * ODIV3_SEL / 2.0); clk3 = 1'b0;
+                end
+                n = n + 1;
             end
         end
     join
@@ -213,7 +258,7 @@ assign LOCK     = lock_q;
 assign CLKOUT0  = clk0 & (CLKOUT0_EN == "TRUE");
 assign CLKOUT1  = clk1 & (CLKOUT1_EN == "TRUE");
 assign CLKOUT2  = clk2 & (CLKOUT2_EN == "TRUE");
-assign CLKOUT3  = 1'b0;
+assign CLKOUT3  = clk3 & (CLKOUT3_EN == "TRUE");
 assign CLKOUT4  = 1'b0;
 assign CLKOUT5  = 1'b0;
 assign CLKOUT6  = 1'b0;

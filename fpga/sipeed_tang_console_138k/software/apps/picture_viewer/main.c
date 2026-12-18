@@ -21,10 +21,9 @@
 // slideshow. An animated GIF plays while it is shown. The LEDs show the
 // picture's number ([6:0]) once it is drawn, [7] when it could not be.
 //
-// Memory: the decoders take their working memory from a block of the SRAM
-// and from the program memory after the program image (below the boot
-// menu's launch routine); the information bar saves the pixels it covers
-// in the VRAM after the frame.
+// Memory: the decoders take their working memory from a 96 KB pool and
+// from a 16 MB area after .bss (both in the SDRAM, link.ld); the
+// information bar saves the pixels it covers in the VRAM after the frame.
 //
 // The Belenos GPU clears the frame (a fill), saves and restores the pixels
 // under the bar (copies) and draws the text (colour expansions of the font,
@@ -49,7 +48,6 @@
 #define PIC_DIR      "/MEDIA/PICTURES"
 #define MAX_PICS     128u
 #define POOL_N       (96u * 1024u)
-#define ROM_TOP      (BOARD_ROM_BASE + BOARD_ROM_SIZE - 256u)
 #define FB_PX        (SCR_W * SCR_H)
 #define BAR_H        18u                    // the information bar's rows (its saved pixels fit the VRAM's spare)
 #define BAR_Y        (SCR_H - BAR_H)
@@ -78,7 +76,14 @@ static uint8_t  pool[POOL_N] __attribute__((aligned(4)));
 static fb_t    *fb;
 static volatile uint16_t *bar_save;         // the bar's pixels, in the VRAM's spare
 static bool     bar_on, slideshow;
-extern uint8_t  __rom_end[];
+extern uint8_t  __xmem_start[], __xmem_end[];   // the SDRAM area after .bss (link.ld)
+#ifdef SIMULATION
+// The simulation keeps the area at 96484 bytes: the large progressive JPEG
+// of its card then goes through the reduction to fit the memory
+#define XMEM_N       96484u
+#else
+#define XMEM_N       ((uint32_t) (__xmem_end - __xmem_start))
+#endif
 
 static void say(const char *s)
 {
@@ -395,8 +400,7 @@ static void show(unsigned i)
     }
     const img_area_t areas[2] = {
         { pool, POOL_N },
-        { (uint8_t *) (((uintptr_t) __rom_end + 3u) & ~(uintptr_t) 3u),
-          ROM_TOP - (uint32_t) (((uintptr_t) __rom_end + 3u) & ~(uintptr_t) 3u) }
+        { __xmem_start, XMEM_N }
     };
     img_begin(file_read, file_seek, (uint32_t) f_size(&file), areas, 2u);
     kind_q = kind(names[i]);
@@ -441,6 +445,19 @@ static void show(unsigned i)
         bar_show(l, r);
     }
 }
+
+#ifdef SIM_PERF
+// A picture shown, marked for the bench's performance reporter
+// (perf_marks.v): an event from the file's opening to the picture on the
+// screen, its id the picture's number (1..)
+static void show_marked(unsigned i)
+{
+    trace_mark = 0x80000000u | (i + 1u);
+    show(i);
+    trace_mark = 0xC0000000u | (i + 1u);
+}
+#define show(i) show_marked(i)
+#endif
 
 int main(void)
 {

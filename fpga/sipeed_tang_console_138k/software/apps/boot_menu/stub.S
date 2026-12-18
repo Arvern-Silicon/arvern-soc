@@ -1,25 +1,26 @@
 #
-# stub.S - launch routine of the boot menu, in the last 256 bytes of the
-# program memory (section .stub, see link.ld), which no app image reaches.
+# stub.S - launch routine of the boot menu.
 #
-#   boot_launch(a0 = source, a1 = byte count, a multiple of 4, a2 = destination)
+#   boot_launch()
 #
-# Copies the staged part of the app image from SRAM to its place in the
-# program memory, over the loader block (the rest of the image is already in
-# place), then starts the app at the reset address. Registers only: no
-# stack, no call back into the menu. Interrupts must be off.
+# The program image is in the SDRAM (loader.c wrote it through the D-cache,
+# write-through): FENCE.I waits for the D-cache's write buffer to drain
+# (cache_data_wbuf_empty) and invalidates the I-cache, then the program
+# starts at 0x40000000. Interrupts must be off. The simulation build with
+# SIM_PERF first ends the bench's "load" and "launch" events (trace_mark).
 #
 
-.section .stub, "ax"
+.section .text.boot_launch, "ax"
 .globl boot_launch
 boot_launch:
-    beqz a1, 2f
-1:  lw   t1, 0(a0)
-    sw   t1, 0(a2)
-    addi a0, a0, 4
-    addi a2, a2, 4
-    addi a1, a1, -4
-    bnez a1, 1b
-2:  .word 0x0000100f                 # fence.i: fetch the new code
-    li   t0, 0x20000000
+    fence                            # the image's stores done
+    .word 0x0000100f                 # fence.i: fetch the new code
+#ifdef SIM_PERF
+    la   t1, trace_mark              # the bench's events end (perf_marks.v):
+    li   t2, 0xC0000001              # the load (loader_run) and the launch
+    sw   t2, 0(t1)                   # (main.c's launch), up to the jump
+    li   t2, 0xC0000002
+    sw   t2, 0(t1)
+#endif
+    li   t0, 0x40000000
     jr   t0

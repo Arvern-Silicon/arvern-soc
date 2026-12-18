@@ -23,6 +23,14 @@ _start:
     csrw  mstatush, x0               #    mstatus.MDT   = 0
     la   sp, _stack_end              # 1. stack pointer (top of SRAM stack region)
 
+    # Caches on: the I-cache and D-cache of the SDRAM come out of reset
+    # disabled (CTRL.EN, tang_board.h BOARD_ICACHE_BASE / BOARD_DCACHE_BASE)
+    li   t0, 0x10046000
+    li   t1, 1
+    sw   t1, 0(t0)
+    li   t0, 0x10047000
+    sw   t1, 0(t0)
+
     # 2. copy initialized data from its ROM load image into SRAM
     la   a0, __romdatastart          #    source      (ROM)
     la   a1, __datastart             #    destination (SRAM)

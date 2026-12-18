@@ -131,6 +131,7 @@ int zork_main(void)
     }
     con_write("\n[The End]\n", sizeof("\n[The End]\n") - 1);
     arv_puts("zork: quit\n");
+    arv_quit();
     for (;;)
         arv_board_poll();
 }

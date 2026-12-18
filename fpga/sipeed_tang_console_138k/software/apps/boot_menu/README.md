@@ -1,16 +1,19 @@
 # boot_menu — Tang Console 138K program menu
 
-Lists the programs on the microSD card, lets you pick one and starts it. Built
-into the bitstream (and programmed into the flash), it is what the board shows
-at power-up; the mode button brings it back at any time. The cross-toolchain
+Lists the programs on the microSD card, lets you pick one and starts it. It
+is `MENU.BIN` at the card's root, which the [boot loader](../boot_loader/README.md)
+of the bitstream reads to the last megabyte of the SDRAM and starts: it is what
+the board shows at power-up; the mode button brings it back at any time. The cross-toolchain
 and ISA are read from the RTL-generated `march_config.sh`, so the build always
-matches the core you synthesized.
+matches the core you synthesised.
 
 ## Using it
 
 | Control | Action |
 |---|---|
-| gamepad up / down, keyboard arrows | move the selection |
+| gamepad up / down, keyboard up / down arrows | move the selection: from the last entry to the first and the other way round; held, it speeds up after a second and stops at the end |
+| gamepad left / right, keyboard left / right arrows or Page Up / Page Down | a page (eight entries) up / down |
+| keyboard Home / End | the first / last entry |
 | gamepad A or Start, keyboard Enter or Space | start the program, open a folder of programs, or go back out of one (`<< Back`) |
 | gamepad B, keyboard Esc | in a folder of programs: back to the main list |
 | keyboard letter or digit | the next program whose title starts with it |
@@ -21,19 +24,20 @@ matches the core you synthesized.
 | any key or button, `KEY[1]` | skip the boot animation |
 | `KEY[1]` press | next program (wraps around) |
 | `KEY[1]` held 0.6 s | start the program (open the folder, go back) |
-| `KEY[0]` | restart the running program |
+| `KEY[0]` | reset: back to the menu (the boot loader starts it again from the SDRAM, or reads it again) |
 | mode button (SW2) | reload the FPGA from the flash: back to the menu |
+| a program's own quit (e.g. Quit Game in freedoom) | back to the menu, straight to the list (below) |
 
 The help line at the bottom shows the controls of what is plugged in: a
 gamepad's, a keyboard's (both: in turn every four seconds), or `KEY[1]`'s
 when there is neither; it changes as a device comes or goes.
 
 The mode button is the FPGA's `RECONFIG_N`: it brings the menu back only when
-the menu's bitstream is the one in the flash (`2_program_flash.sh`); after
+the boot loader's bitstream is the one in the flash (`2_program_flash.sh`); after
 `1_program_fpga.sh` it reloads whatever the flash holds. On the HDMI build,
 holding `KEY[1]` for a second also restarts the HDMI link; the link
 recovers on its own when the monitor comes back (see
-[`../../lib/demo_kit/README.md`](../../lib/demo_kit/README.md)).
+[`../../lib/demo_kit/README.md`](https://arvern-silicon.com/docs/soc/demo_kit/)).
 
 ## The card
 
@@ -59,22 +63,28 @@ programs* (one level, directly under `/APPS`), for instance the demos:
 The list shows the programs first, then the folders of programs (`>>` in the
 size column); opening one lists its programs under a `<< Back` entry.
 
-`APP.BIN` is the program memory image of the app's hardware ELF from
-`0x20000000`, what the J-Link would load, up to 159.75 KB. Any other folder
-without an `APP.BIN` is not listed. `APP.CRC` holds its CRC-32 (that of zlib, as in
+`APP.BIN` is the SDRAM image of the app's hardware ELF from `0x40000000`
+(the app linked for the SDRAM), up to 16 MB. Any other folder
+without an `APP.BIN` is not listed. `APP.CRC` holds its CRC-32 (zlib's, as in
 `zip` or `crc32`), eight hex digits; the loader computes the image's CRC
 while reading it and, on a mismatch, does not start it: the screen says so,
-the LEDs show `0x26`, and the mode button brings the menu back (it is
-overwritten by then). Without an `APP.CRC` (or with one that is not eight
+the LEDs show `0x26`, and `KEY[0]` or the mode button brings the menu back. Without an `APP.CRC` (or with one that is not eight
 hex digits) nothing is checked. [`tools/sd_install.py`](tools/sd_install.py)
 writes these files from an ELF onto the mounted card:
 
 ```bash
-CARD=/Volumes/OLIV_ARVERN
+CARD=/Volumes/<CARD>                # the mounted card
 tools/sd_install.py ../wolf4SDL/wolf4SDL.elf $CARD --name WOLF3D --title "Wolfenstein 3D" \
                     --desc "id Software, 1992"
 tools/sd_install.py ../demo_arvern_logo/demo_arvern_logo.elf $CARD --name LOGO --title "aRVern logo demo" \
                     --image logo.png --in DEMOS
+```
+
+The menu itself goes at the root, from the hardware build's image
+(`make`: `boot_menu.bin`, its header and CRC-32 checked):
+
+```bash
+tools/sd_install.py --menu boot_menu.bin $CARD          # -> $CARD/MENU.BIN
 ```
 
 `--in FOLDER` installs into a folder of programs (`/APPS/DEMOS/LOGO`),
@@ -116,11 +126,14 @@ from the folder's name: each entry keeps its own.
 
 While the menu runs, a host reads and writes the card's files through a
 J-Link, the core never halted (the board keeps the card; nothing is
-swapped): [`tools/sdlink.py`](tools/sdlink.py) fills a mailbox in the SRAM
-([`sdlink.h`](sdlink.h), at `0x8001FE00`, with a 64 KB buffer below it, both
-in the loader's staging area) and the menu ([`sdlink.c`](sdlink.c)) does the
-file operations with its FatFs. While a session lasts the menu shows a
-"J-Link: SD card" panel with the file and the amount written, and ignores
+swapped): [`tools/sdlink.py`](tools/sdlink.py) fills a mailbox at the top of
+the SDRAM ([`sdlink_srv.h`](../../lib/sdlink/sdlink_srv.h), at `0x51FFFE00` in
+its uncached alias, with a 63.5 KB buffer below it) and the menu does the file
+operations with its FatFs (the server, [`sdlink_srv.c`](../../lib/sdlink/sdlink_srv.c),
+in the menu's session, [`sdlink.c`](sdlink.c)). While a session lasts the menu shows a
+"J-Link: SD card" panel with the file, the amount written and, while a file
+is written, a progress bar and its percentage (the host gives the file's size
+in the mailbox's `total` word), and ignores
 its inputs; at its end (or 10 s without a command) it reads the card again.
 
 ```bash
@@ -129,8 +142,13 @@ tools/sdlink.py get /APPS/LAST.TXT
 tools/sdlink.py put wolf4SDL.bin /APPS/WOLF3D/APP.BIN
 tools/sdlink.py mkdir /MEDIA/MUSIC
 tools/sdlink.py rm /APPS/OLD/APP.BIN
-tools/sdlink.py sync ../../../WIP_sdcard_update/APPS /APPS     # what differs (size, CRC-32)
+tools/sdlink.py sync card/APPS /APPS                          # what differs (size, CRC-32)
+tools/sdlink.py put boot_menu.bin /MENU.BIN                     # a new menu: at the next reset
 ```
+
+The boot loader serves the same link when it has no menu to start (no
+`MENU.BIN`, or a damaged one): `tools/sdlink.py put boot_menu.bin /MENU.BIN`
+gives it one, which it starts at the session's end.
 
 A file is written under a temporary name in its folder, checked against its
 CRC-32 computed by the menu, then renamed, so an interrupted copy never
@@ -152,7 +170,7 @@ detect pin is not used: it does not follow the card on this board.
   ([`font_mono.h`](../../lib/demo_kit/font_mono.h)). The Belenos GPU draws
   the rectangles (fills; the gradient background one per band of rows of
   the same colour), the text and the 2-bit wordmark and subtitle (colour
-  expansions whose source, in the program memory, is pushed behind the
+  expansions whose source, in the menu image, is pushed behind the
   command), the same pixels as the CPU's; the CPU draws the logos, the
   preview pictures and the stars of the drift, after waiting for the GPU.
   The menu reads the card through FatFs
@@ -173,9 +191,10 @@ detect pin is not used: it does not follow the card on this board.
   starts after two seconds of a black screen and a silent stream: a monitor
   plays the sound a few seconds after it shows the picture.
 - **Stars and glass.** The menu sits on glass panels (a dark fill, a thin
-  edge, a lighter top line): the list (eight programs a page) and the
-  preview beside it, the description and the help line, each as wide as its
-  text; the messages, the information page and the loading screen take
+  edge, a lighter top line): the list (eight programs a page, with a
+  scroll bar whose arrows light while entries are hidden that way) and the
+  preview beside it, the selection's position under it (`7/11`), the
+  description and the help line, each as wide as its text; the messages, the information page and the loading screen take
   their own panels. Behind them a field of 480 stars drifts towards the
   viewer over a dark blue gradient ([`gfx.c`](gfx.c)): points in a box
   projected once a frame, near ones drawn 2 x 2 and brighter, each frame
@@ -186,10 +205,10 @@ detect pin is not used: it does not follow the card on this board.
   0.7 s the stars speed up into streaks around the loading panel. The
   selection bar glows. The palette is composed once a frame (the animated
   entries, then the fade) into the LUT bank the refresh is not showing,
-  without waiting: Belenos' `FRAME_CNT` tells when a frame has passed.
+  without waiting: Belenos's `FRAME_CNT` tells when a frame has passed.
   The menu fades in from black at power-up (half a second) and fades out
-  with the confirm sound when a program starts, all but the title being
-  loaded and its progress bar, which the loader then fills. The simulation
+  with the confirm sound when a program starts, all except the title of the
+  program being loaded and its progress bar, which the loader then fills. The simulation
   build draws the panels but no stars.
 - **Sound.** The boot animation plays a chime of about seven seconds, an
   original in E: over a sub, a detuned low pad glides up an octave while a
@@ -201,10 +220,10 @@ detect pin is not used: it does not follow the card on this board.
   saved settings are read from the card after the animation. A short
   chiptune, which waits for the chime to ring out, then loops while the menu is shown; moving the
   selection blips, starting a program plays a rising arpeggio, an error
-  (a program refused, the card gone) a low two-tone. The synthesizer
+  (a program refused, the card gone) a low two-tone. The synthesiser
   ([`synth.c`](synth.c)) has four voices, integer only: a 25 % pulse lead, a
   triangle bass, a noise drum and a square for the effects, with
-  exponential envelopes updated every 64 samples. The I2S master streams it
+  exponential envelopes updated every 64 samples. The I2S controller streams it
   at 44.08 kHz (MCLK / LRCK ratio 384, each rendered 22.04 kHz sample sent
   twice, MCLK on for the Pmod's D/A) to the selected sound output: HDMI
   audio, the onboard speaker or a Pmod I2S2 on PMOD1. The I2S `TX_LOW` interrupt (PLIC source 17, FIFO at or below 8 of
@@ -223,47 +242,53 @@ detect pin is not used: it does not follow the card on this board.
   the privilege modes) and, on aRVern, its build from `marv_cfg` (`0xFFF`:
   compressed and bit-manipulation levels, multiplier and divider, PMP and
   HPM counts, `Zicntr`, debug and its triggers, custom CSRs); the clocks;
-  the memories; the display; the menu's build date and the size of its
-  loader block; the card's volume (size, FAT type, cluster size); and what
+  the memories; the display; the menu's build date; the card's volume (size, FAT type, cluster size); and what
   the USB ports hold, with the device's vendor and product IDs.
-- **Program memory.** A program replaces the menu in the program memory, the
-  only memory the core executes from. The menu keeps the code that loads in
-  a *loader block* at the top of the program memory (16 KB reserved, about
-  14.2 KB used, from `0x20023F00`), just below the launch routine
-  ([`stub.S`](stub.S), the last 256 bytes, which no `APP.BIN` reaches): the
-  loader ([`loader.c`](loader.c)), FatFs, the SD-card layer, the SPI driver
-  and the C and compiler support libraries. Everything else (startup,
-  interface, sound, graphics, USB; about 46 KB) sits from `0x20000000` up
-  and is dead once the load starts.
+- **Memory.** The menu runs from the last megabyte of the SDRAM
+  (`0x41F00000`, through the I-cache), its data and stack in the scratch
+  SRAM; its larger buffers (the star field, the list of programs) follow
+  its image there (`.sdram_bss`, [`link.ld`](link.ld)). The image
+  (`boot_menu.bin`, `MENU.BIN` on the card) starts with a header that the
+  boot loader checks: `AMNU`, the image's size, the CRC-32 of the rest, the
+  entry point ([`startup.S`](startup.S); the CRC is filled in after the link
+  by [`tools/menu_image.py`](tools/menu_image.py), in the ELF too); then
+  `BACK` and the menu's second entry, the way back from a program. The
+  running menu never writes the bytes the CRC covers, so after a reset the
+  boot loader finds it whole and starts it at once; a program that used
+  that megabyte makes the loader read `MENU.BIN` again. A program is loaded
+  into the SDRAM at `0x40000000` and runs there; the menu stays where it is.
 - **Loading.** The menu checks the program's size, writes `LAST.TXT`, opens
   `APP.BIN` and reads `APP.CRC`, jumps to hyperspace, lets the confirm sound
   and the fade play out (at most 0.3 s), erases the stars, stops the sound, waits for the GPU and turns the
-  interrupts off; then the loader reads the image in three parts at sector
-  boundaries: below the loader block straight into place, over it into an
-  SRAM staging area after the menu's data and stack (14.5 KB used of about
-  100 KB), above it straight into place again, filling the progress bar and
-  computing the CRC on the way. The launch
-  routine copies the staged part over the loader block and jumps to
-  `0x20000000`, where the program starts as after a reset. The menu's own
-  size does not limit the programs: only the loader block is staged. A read
-  error during the load cannot return to the menu (it is overwritten): the
-  LEDs show `0x24`, the TTY says so, and the mode button reloads the menu.
-  [`tools/check_loader.py`](tools/check_loader.py) runs after every link and
-  fails the build if anything in the loader block refers to code or data
-  below it (the relocations stay in the ELF, `-Wl,-q`; the loaded image is
-  unchanged).
+  interrupts off; then the loader ([`loader.c`](loader.c)) reads the image
+  straight into the SDRAM (through the D-cache, write-through), filling the
+  progress bar and computing the CRC on the way, and blanks the picture
+  (both palettes black, the VRAM zero: `tang_video_blank`), so that the
+  program sets up its own from black. The launch routine
+  ([`stub.S`](stub.S)) runs FENCE.I (the D-cache's write buffer drained, the
+  I-cache invalidated) and jumps to `0x40000000`. A read error or a CRC
+  mismatch stops there: the LEDs show `0x24` or `0x26`, the TTY says so, and
+  `KEY[0]` or the mode button brings the menu back.
 - The SoC is not reset in between: a program starts with the peripherals as
   the menu left them and sets up the ones it uses: the display on, the
-  card's file system closed, the I2S master stopped with empty FIFOs, its
+  card's file system closed, the I2S controller stopped with empty FIFOs, its
   interrupt enables and threshold at their reset values (its clock and
   format settings stay), the sound output as selected (board I/O
   `AUDIO_OUT`), PLIC source 17
   disabled at priority 0, `mie` clear, `mstatus.MIE` clear and `mtvec` at
   its value from reset.
+- **Back from a program.** A program goes back to the menu without a reset
+  through the menu's second entry ([`../../bsp/tang_menu.h`](../../bsp/tang_menu.h):
+  `tang_return_to_menu()` turns the interrupts off, checks `AMNU` and `BACK`
+  and jumps). The entry turns the interrupts off, sets `mtvec` back to its
+  value from reset and runs the menu's start-up again; the menu blanks the
+  program's picture first, sets up the display, the sound, the PLIC and the
+  gamepads as at a start, and goes straight to the list, without the intro,
+  the program it started selected. Before going back, the program finishes
+  its pending work on these peripherals (its GPU work).
 
 The status block `menu` (a symbol in the ELF, magic `BMNU`) holds the state,
-the last error, the selection, the size of the image being loaded, its
-staged bytes and its CRC-32 (computed and expected) for a debugger; `audio`
+the last error, the selection, the size of the image being loaded and its CRC-32 (computed and expected) for a debugger; `audio`
 (magic `AUDO`) the stream's state, samples written, underruns and
 interrupts. The LED register shows `0x80` |
 the selection, `0x40` while loading, `0x20` | an error code (1 no card, 2 no
@@ -272,7 +297,7 @@ the selection, `0x40` while loading, `0x20` | an error code (1 no card, 2 no
 ## Build
 
 ```bash
-make                 # -> boot_menu.elf (+ .ihex, .lst, .size), boot_menu_sim.*, sim/sd_image.*
+make                 # -> boot_menu.elf (+ .ihex, .lst, .size, .bin: the menu image), boot_menu_sim.*, sim/sd_image.*
 make clean
 ```
 
@@ -282,10 +307,14 @@ make clean
 ## Load & run
 
 ```bash
+tools/sd_install.py --menu boot_menu.bin $CARD     # on the card: started by the boot loader
 make run              # = run-jtag: JTAG/FT232H  (DTM_TYPE=0, the default)
-../../../synthesis/gowin/0_create_bitstream.sh boot_menu hdmi    # or lcd
-../../../synthesis/gowin/2_program_flash.sh boot_menu_hdmi       # the menu at every power-up
 ```
+
+`make run` loads the ELF into the SDRAM over the debugger and resets the
+core: the boot loader finds the menu there (its header's CRC is in the ELF)
+and starts it, the card's `MENU.BIN` untouched. The bitstream is the boot
+loader's ([`../boot_loader/README.md`](../boot_loader/README.md)).
 
 The other transports and the debug targets are those of
 [`../demo_leds/README.md`](../demo_leds/README.md).
@@ -293,16 +322,19 @@ The other transports and the debug targets are those of
 ## Simulation
 
 ```bash
-cd ../../../sim/rtl_sim/run && SIMULATION_DEFINES="-D VERY_LONG_TIMEOUT" ./run boot_menu -nodump
+cd ../../../sim/rtl_sim/run && ./run boot_menu -nodump
 ```
 
-`make` writes the simulated card, [`sim/gen_card.py`](sim/gen_card.py): a
+The bench preloads the menu image in the SDRAM and the program memory jumps
+to its entry point (as the boot loader would); the boot loader's test
+([`../boot_loader/README.md`](../boot_loader/README.md)) reads it from a
+card. `make` writes the simulated card, [`sim/gen_card.py`](sim/gen_card.py): a
 2 MB FAT12 image with two test programs ([`sim/apptest.S`](sim/apptest.S),
-each checking the sum of its own image: APPA of a few bytes, APPB of about
-159 KB, reaching past the loader block so its load has all three parts;
-`make APPB_PAD=98304` keeps it below the block; APPA has an `APP.CRC`,
+each checking the sum of its own image in the SDRAM: APPA of a few bytes,
+APPB of about 159 KB; APPA has an `APP.CRC`,
 APPB one with `make APPB_CRC=1`, so the CRC check runs on the load the test
-starts), a folder without `APP.BIN` and an `APP.BIN` over the size limit. The stimulus
+starts), a folder without `APP.BIN` and an `APP.BIN` over the size limit (by its
+directory entry). The stimulus
 ([`src/boot_menu.v`](../../../sim/rtl_sim/src/boot_menu.v)) drives `KEY[1]`
 alone and the card's presence: it checks an empty slot at reset and the
 card then inserted, the listing, the selection moves and wrap, the refusal

@@ -20,7 +20,7 @@
 //   size limit). The menu shows 0x80 | the
 //   selection on the LED register, 0x40 while loading, 0x20 | an error code;
 //   a test program shows its id (0xA1, 0xB2) once it has checked the sum of
-//   its image in the program memory, 0xEE if the sum is wrong. Driving KEY[1]
+//   its image in the SDRAM, 0xEE if the sum is wrong. Driving KEY[1]
 //   alone (a press: the next entry, held: start) and the card's presence,
 //   the stimulus checks:
 //     0) with the slot empty at reset the menu reports no card (error 1);
@@ -38,8 +38,8 @@
 //     5) a press wraps to APPA, another selects APPB; the card removed while
 //        the list is shown: the menu notices (error 1), the card put back:
 //        the list again, APPB still selected;
-//     6) starting APPB loads it (the part over the menu staged, the rest
-//        straight into place) and the program runs with a correct image.
+//     6) starting APPB loads it into the SDRAM (0x40000000) and the program
+//        runs there with a correct image.
 // vscreen: no_input   (the stimulus drives KEY)
 // defines: -D TIMEOUT_MS=1000
 //----------------------------------------------------------------------------
@@ -143,7 +143,8 @@ task wait_led;
 endtask
 
 // KEY[1]: a press (0.8 ms: longer than the menu's card check, a sector read)
-// or a hold (1.6 ms; the menu starts at 1.2 ms)
+// or a hold (2.4 ms; the menu starts 1.2 ms after the poll that first sees the
+// key down, which a redraw still in progress can delay)
 task key1;
    input integer us;
    begin
@@ -193,7 +194,7 @@ initial
 
       // 3) Starting HUGE: refused, back to the menu on HUGE
       cnt = ierrors;
-      key1(1600);
+      key1(2400);
       wait_led(8'h25, 5, "HUGE refused (error 5: too large)");
       wait_led(8'h82, 60, "the menu comes back, HUGE selected");
       if (ierrors == cnt) $display("  PASS: an image over the limit is refused");
@@ -202,12 +203,12 @@ initial
       cnt = ierrors;
       key1(800);
       wait_led(8'h83, 5, "a press selects the folder GROUP");
-      key1(1600);
+      key1(2400);
       wait_led(8'h81, 60, "held: the folder, APPC selected");
       wait_us(3000);                    // the release seen before the next press
       key1(800);
       wait_led(8'h80, 5, "a press wraps to the way back");
-      key1(1600);
+      key1(2400);
       wait_led(8'h83, 60, "held: the list again, GROUP selected");
       wait_us(3000);
       if (ierrors == cnt) $display("  PASS: a folder of programs opens and closes");
@@ -228,9 +229,9 @@ initial
 
       // 6) Start APPB: loaded, started, its image correct
       cnt = ierrors;
-      key1(1600);
+      key1(2400);
       wait_led(8'h40, 5, "loading APPB");
-      wait_led(8'hB2, 200, "APPB runs with a correct image");
+      wait_led(8'hB2, 400, "APPB runs with a correct image");
       wait_us(500);
       if (led !== 8'hB2) begin $display("  FAIL: LED 0x%02x after the start", led); ierrors = ierrors + 1; end
       if (ierrors == cnt) $display("  PASS: a program larger than the menu loads and runs");

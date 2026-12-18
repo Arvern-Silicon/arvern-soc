@@ -1,0 +1,27 @@
+# The engine (doomgeneric, GPL-2.0): fetched and patched by tools/fetch_engine.py,
+# not held here
+/doomgeneric/
+# The game data (Freedoom): fetched by tools/fetch_data.py, and everything made from it
+/data/
+/sim/sd_image.bin
+/sim/sd_image.mem
+/sim/wad_sim/
+# Build outputs
+*.elf
+*.ihex
+*.map
+/arv/obj/
+/arv/obj_sim/
+/.sim_defines
+# The host build (host/Makefile)
+/host/obj/
+/host/dg_host
+/host/dg_host.dSYM/
+/host/pick_preview
+# What a host run leaves in its folder (configuration, saved games, frame dumps)
+.default.cfg
+.savegame/
+# The music renderer (tools/opl_render): Chocolate Doom's files, fetched by tools/fetch_opl.py, and the tool
+/tools/opl_render/choco/
+/tools/opl_render/render_music
+/tools/opl_render/out/

@@ -1,0 +1,680 @@
+--- a/doomgeneric/d_iwad.c
++++ b/doomgeneric/d_iwad.c
+@@ -44,6 +44,9 @@
+     { "freedm.wad",   doom2,     commercial, "FreeDM" },
+     { "freedoom2.wad", doom2,    commercial, "Freedoom: Phase 2" },
+     { "freedoom1.wad", doom,     retail,     "Freedoom: Phase 1" },
++    // 8.3 names of the Freedoom IWADs, for a FAT volume without long file names
++    { "fdoom2.wad",   doom2,     commercial, "Freedoom: Phase 2" },
++    { "fdoom1.wad",   doom,      retail,     "Freedoom: Phase 1" },
+     { "heretic.wad",  heretic,   retail,     "Heretic" },
+     { "heretic1.wad", heretic,   shareware,  "Heretic Shareware" },
+     { "hexen.wad",    hexen,     commercial, "Hexen" },
+--- a/doomgeneric/d_main.c
++++ b/doomgeneric/d_main.c
+@@ -165,6 +165,10 @@
+ extern  boolean setsizeneeded;
+ extern  int             showMessages;
+ void R_ExecuteSetViewSize (void);
++
++#ifdef DG_DRAW_HOOKS
++void DG_FrameStart(void);     // before the engine draws into the frame
++#endif
+ 
+ void D_Display (void)
+ {
+@@ -184,6 +188,11 @@
+ 
+     if (nodrawers)
+     	return;                    // for comparative timing / profiling
++
++#ifdef DG_DRAW_HOOKS
++    // the platform's presentation of the last frame finished before drawing
++    DG_FrameStart();
++#endif
+ 		
+     redrawsbar = false;
+     
+@@ -320,6 +329,9 @@
+ 	} while (tics <= 0);
+         
+ 	wipestart = nowtime;
++#ifdef DG_DRAW_HOOKS
++	DG_FrameStart();
++#endif
+ 	done = wipe_ScreenWipe(wipe_Melt
+ 			       , 0, 0, SCREENWIDTH, SCREENHEIGHT, tics);
+ 	I_UpdateNoBlit ();
+--- a/doomgeneric/doomdef.h
++++ b/doomgeneric/doomdef.h
+@@ -39,7 +39,10 @@
+ 
+ // If rangecheck is undefined,
+ // most parameter validation debugging code will not be compiled
++// (a platform may leave it out: DG_NO_RANGECHECK)
++#ifndef DG_NO_RANGECHECK
+ #define RANGECHECK
++#endif
+ 
+ // The maximum number of players, multiplayer/networking.
+ #define MAXPLAYERS 4
+--- a/doomgeneric/doomgeneric.c
++++ b/doomgeneric/doomgeneric.c
+@@ -18,7 +18,13 @@
+ 
+ 	M_FindResponseFile();
+ 
++#ifdef DG_DIRECT_FB
++	// The platform provides the frame buffer; Doom draws into it directly.
++	extern pixel_t dg_frame_buffer[];
++	DG_ScreenBuffer = dg_frame_buffer;
++#else
+ 	DG_ScreenBuffer = malloc(DOOMGENERIC_RESX * DOOMGENERIC_RESY * 4);
++#endif
+ 
+ 	DG_Init();
+ 
+--- a/doomgeneric/g_game.c
++++ b/doomgeneric/g_game.c
+@@ -31,6 +31,7 @@
+ #include "z_zone.h"
+ #include "f_finale.h"
+ #include "m_argv.h"
++#include "m_config.h"
+ #include "m_controls.h"
+ #include "m_misc.h"
+ #include "m_menu.h"
+@@ -1674,6 +1675,11 @@
+ 
+     remove(savegame_file);
+     rename(temp_savegame_file, savegame_file);
++
++#ifdef DG_CONFIG_FILE
++    // the settings too: a platform without a quit (switched off) keeps them
++    M_SaveDefaults();
++#endif
+     
+     gameaction = ga_nothing;
+     M_StringCopy(savedescription, "", sizeof(savedescription));
+--- a/doomgeneric/i_sound.c
++++ b/doomgeneric/i_sound.c
+@@ -71,10 +71,17 @@
+ 
+ // Compiled-in sound modules:
+ 
+-static sound_module_t *sound_modules[] = 
++#ifdef DG_ARV_SOUND
++extern sound_module_t arv_sound_module;    // the port's effects module (arv/i_sound_arv.c)
++#endif
++
++static sound_module_t *sound_modules[] =
+ {
+     #ifdef FEATURE_SOUND
+     &DG_sound_module,
++    #endif
++    #ifdef DG_ARV_SOUND
++    &arv_sound_module,
+     #endif
+     NULL,
+ };
+@@ -128,11 +135,18 @@
+ 
+ // Initialize music according to snd_musicdevice.
+ 
++#ifdef DG_ARV_SOUND
++extern music_module_t arv_music_module;    // the port's pre-rendered music (arv/i_sound_arv.c)
++#endif
++
+ static void InitMusicModule(void)
+ {
+ #ifdef FEATURE_SOUND
+     music_module = &DG_music_module;
+ #endif /* FEATURE_SOUND */
++#ifdef DG_ARV_SOUND
++    music_module = &arv_music_module;
++#endif
+ }
+ 
+ //
+--- a/doomgeneric/i_system.c
++++ b/doomgeneric/i_system.c
+@@ -260,6 +260,9 @@
+ #if ORIGCODE
+     SDL_Quit();
+ 
++    exit(0);
++#elif defined(DG_QUIT_EXIT)
++    // the platform's exit (the Tang: back to the boot menu)
+     exit(0);
+ #endif
+ }
+--- a/doomgeneric/i_video.c
++++ b/doomgeneric/i_video.c
+@@ -287,7 +287,11 @@
+ 
+ 
+     /* Allocate screen to draw to */
++#ifdef DG_DIRECT_FB
++	I_VideoBuffer = (byte*)DG_ScreenBuffer;
++#else
+ 	I_VideoBuffer = (byte*)Z_Malloc (SCREENWIDTH * SCREENHEIGHT, PU_STATIC, NULL);  // For DOOM to draw on
++#endif
+ 
+ 	screenvisible = true;
+ 
+@@ -333,6 +337,10 @@
+     //x_offset     = 0;
+     x_offset_end = ((s_Fb.xres - (SCREENWIDTH  * fb_scaling)) * s_Fb.bits_per_pixel/8) - x_offset;
+ 
++#ifdef DG_DIRECT_FB
++    DG_DrawFrame();
++    return;
++#endif
+     /* DRAW SCREEN */
+     line_in  = (unsigned char *) I_VideoBuffer;
+     line_out = (unsigned char *) DG_ScreenBuffer;
+--- a/doomgeneric/m_config.c
++++ b/doomgeneric/m_config.c
+@@ -1608,7 +1608,7 @@
+ 
+ static void SaveDefaultCollection(default_collection_t *collection)
+ {
+-#if ORIGCODE
++#if ORIGCODE || defined(DG_CONFIG_FILE)
+     default_t *defaults;
+     int i, v;
+     FILE *f;
+@@ -1629,6 +1629,15 @@
+         {
+             continue;
+         }
++
++#ifdef DG_CONFIG_FILE
++        // The key bindings stay the platform's (its gamepad's): a key
++        // without a scan code would load back unbound
++        if (defaults[i].type == DEFAULT_KEY)
++        {
++            continue;
++        }
++#endif
+ 
+         // Print the name and line up all values at 30 characters
+ 
+@@ -1770,7 +1779,7 @@
+ 
+ static void LoadDefaultCollection(default_collection_t *collection)
+ {
+-#if ORIGCODE
++#if ORIGCODE || defined(DG_CONFIG_FILE)
+     FILE *f;
+     default_t *def;
+     char defname[80];
+@@ -1807,6 +1816,13 @@
+ 
+             continue;
+         }
++
++#ifdef DG_CONFIG_FILE
++        if (def->type == DEFAULT_KEY)
++        {
++            continue;
++        }
++#endif
+ 
+         // Strip off trailing non-printable characters (\r characters
+         // from DOS text files)
+@@ -1901,8 +1917,14 @@
+     }
+     else
+     {
++#ifdef DG_CONFIG_FILE
++        // configdir is "." (GetDefaultConfigDir): the file in it, not ".default.cfg"
++        doom_defaults.filename
++            = M_StringJoin(configdir, DIR_SEPARATOR_S, default_main_config, NULL);
++#else
+         doom_defaults.filename
+             = M_StringJoin(configdir, default_main_config, NULL);
++#endif
+     }
+ 
+     printf("saving config in %s\n", doom_defaults.filename);
+@@ -1924,8 +1946,14 @@
+     }
+     else
+     {
++#ifdef DG_CONFIG_FILE
++        // configdir is "." (GetDefaultConfigDir): the file in it, not ".default.cfg"
++        extra_defaults.filename
++            = M_StringJoin(configdir, DIR_SEPARATOR_S, default_extra_config, NULL);
++#else
+         extra_defaults.filename
+             = M_StringJoin(configdir, default_extra_config, NULL);
++#endif
+     }
+ 
+     LoadDefaultCollection(&doom_defaults);
+@@ -2115,7 +2143,12 @@
+ 
+         free(topdir);
+ #else
++#ifdef DG_SAVEGAME_DIR
++        // a folder name the platform's file system takes (8.3 on the Tang)
++        savegamedir = M_StringJoin(configdir, DIR_SEPARATOR_S, DG_SAVEGAME_DIR, NULL);
++#else
+         savegamedir = M_StringJoin(configdir, DIR_SEPARATOR_S, ".savegame/", NULL);
++#endif
+ 
+         M_MakeDirectory(savegamedir);
+ 
+--- a/doomgeneric/m_fixed.c
++++ b/doomgeneric/m_fixed.c
+@@ -30,6 +30,7 @@
+ 
+ // Fixme. __USE_C_FIXED__ or something.
+ 
++#ifndef DG_INLINE_FIXEDMUL
+ fixed_t
+ FixedMul
+ ( fixed_t	a,
+@@ -37,12 +38,56 @@
+ {
+     return ((int64_t) a * (int64_t) b) >> FRACBITS;
+ }
++#endif
+ 
+ 
+ 
+ //
+ // FixedDiv, C version.
+ //
++
++// (u1:u0) / v, for u1 < v (the quotient fits 32 bits): two 32-bit divisions
++// by the divisor's normalised upper half, each corrected (Hacker's Delight,
++// divlu). A 32-bit core with a divider runs this instead of a 64-bit
++// division, which its C library may do in software.
++static uint32_t DivLU(uint32_t u1, uint32_t u0, uint32_t v)
++{
++    const uint32_t b = 65536;
++    uint32_t vn1, vn0, un32, un21, un10, un1, un0, q1, q0, rhat;
++    int s = __builtin_clz(v);
++
++    v <<= s;
++    vn1 = v >> 16;
++    vn0 = v & 0xffff;
++    un32 = (u1 << s) | (s ? (u0 >> (32 - s)) : 0);
++    un10 = u0 << s;
++    un1 = un10 >> 16;
++    un0 = un10 & 0xffff;
++
++    q1 = un32 / vn1;
++    __asm__ ("" : "+r" (q1));        // the remainder by multiply-subtract, not a second division
++    rhat = un32 - q1 * vn1;
++    while (q1 >= b || q1 * vn0 > b * rhat + un1)
++    {
++        q1--;
++        rhat += vn1;
++        if (rhat >= b)
++            break;
++    }
++    un21 = un32 * b + un1 - q1 * v;
++
++    q0 = un21 / vn1;
++    __asm__ ("" : "+r" (q0));        // the remainder by multiply-subtract, not a second division
++    rhat = un21 - q0 * vn1;
++    while (q0 >= b || q0 * vn0 > b * rhat + un0)
++    {
++        q0--;
++        rhat += vn1;
++        if (rhat >= b)
++            break;
++    }
++    return q1 * b + q0;
++}
+ 
+ fixed_t FixedDiv(fixed_t a, fixed_t b)
+ {
+@@ -52,11 +97,17 @@
+     }
+     else
+     {
+-	int64_t result;
++	uint32_t ua = a < 0 ? 0u - (uint32_t) a : (uint32_t) a;
++	uint32_t ub = b < 0 ? 0u - (uint32_t) b : (uint32_t) b;
++	uint32_t q;
+ 
+-	result = ((int64_t) a << 16) / b;
++	// the 64-bit division where the quotient does not fit (a = INT_MIN
++	// passes the check above), so the result is the same for every input
++	if ((ua >> 16) >= ub)
++	    return (fixed_t) (((int64_t) a << 16) / b);
+ 
+-	return (fixed_t) result;
++	q = DivLU(ua >> 16, ua << 16, ub);
++	return (fixed_t) ((a ^ b) < 0 ? 0u - q : q);
+     }
+ }
+ 
+--- a/doomgeneric/m_fixed.h
++++ b/doomgeneric/m_fixed.h
+@@ -31,7 +31,17 @@
+ 
+ typedef int fixed_t;
+ 
++#ifdef DG_INLINE_FIXEDMUL
++// (inline: a call costs more than the multiply, and it makes the caller save
++// its registers)
++#include <stdint.h>
++static inline fixed_t FixedMul(fixed_t a, fixed_t b)
++{
++    return ((int64_t) a * (int64_t) b) >> FRACBITS;
++}
++#else
+ fixed_t FixedMul	(fixed_t a, fixed_t b);
++#endif
+ fixed_t FixedDiv	(fixed_t a, fixed_t b);
+ 
+ 
+--- a/doomgeneric/m_menu.c
++++ b/doomgeneric/m_menu.c
+@@ -640,7 +640,17 @@
+     saveSlot = choice;
+     M_StringCopy(saveOldString,savegamestrings[choice], SAVESTRINGSIZE);
+     if (!strcmp(savegamestrings[choice], EMPTYSTRING))
++    {
+ 	savegamestrings[choice][0] = 0;
++#ifdef DG_SAVE_DEFAULT_NAME
++        // a gamepad cannot type: an empty slot starts with the map's name,
++        // which Enter saves as it is
++        if (gamemode == commercial)
++            M_snprintf(savegamestrings[choice], SAVESTRINGSIZE, "MAP%02d", gamemap);
++        else
++            M_snprintf(savegamestrings[choice], SAVESTRINGSIZE, "E%dM%d", gameepisode, gamemap);
++#endif
++    }
+     saveCharIndex = strlen(savegamestrings[choice]);
+ }
+ 
+--- a/doomgeneric/p_sight.c
++++ b/doomgeneric/p_sight.c
+@@ -43,8 +43,9 @@
+ //
+ // P_DivlineSide
+ // Returns side 0 (front), 1 (back), or 2 (on).
+-//
+-int
++// (inline: called four times per seg of every sight check)
++//
++static inline __attribute__((always_inline)) int
+ P_DivlineSide
+ ( fixed_t	x,
+   fixed_t	y,
+--- a/doomgeneric/r_data.c
++++ b/doomgeneric/r_data.c
+@@ -18,6 +18,7 @@
+ //
+ 
+ #include <stdio.h>
++#include <string.h>
+ 
+ #include "deh_main.h"
+ #include "i_swap.h"
+@@ -26,6 +27,7 @@
+ 
+ 
+ #include "w_wad.h"
++#include "w_file.h"
+ 
+ #include "doomdef.h"
+ #include "m_misc.h"
+@@ -150,6 +152,7 @@
+ short**			texturecolumnlump;
+ unsigned short**	texturecolumnofs;
+ byte**			texturecomposite;
++byte*			texturelookupready;     // the column tables are made (R_EnsureLookup)
+ 
+ // for global animation
+ int*		flattranslation;
+@@ -377,6 +380,21 @@
+ 
+ 
+ //
++// R_EnsureLookup
++// A texture's column tables, made the first time it is drawn or precached
++// rather than for every texture at start-up (which reads every patch).
++//
++static void R_EnsureLookup (int texnum)
++{
++    if (!texturelookupready[texnum])
++    {
++        R_GenerateLookup (texnum);
++        texturelookupready[texnum] = 1;
++    }
++}
++
++
++//
+ // R_GetColumn
+ //
+ byte*
+@@ -387,6 +405,7 @@
+     int		lump;
+     int		ofs;
+ 	
++    R_EnsureLookup (tex);
+     col &= texturewidthmask[tex];
+     lump = texturecolumnlump[tex][col];
+     ofs = texturecolumnofs[tex][col];
+@@ -611,10 +630,9 @@
+     if (maptex2)
+         W_ReleaseLumpName(DEH_String("TEXTURE2"));
+     
+-    // Precalculate whatever possible.	
+-
+-    for (i=0 ; i<numtextures ; i++)
+-	R_GenerateLookup (i);
++    // The column tables: made on demand (R_EnsureLookup)
++    texturelookupready = Z_Malloc (numtextures, PU_STATIC, 0);
++    memset (texturelookupready, 0, numtextures);
+     
+     // Create translation table for global animation.
+     texturetranslation = Z_Malloc ((numtextures+1)*sizeof(*texturetranslation), PU_STATIC, 0);
+@@ -655,7 +673,6 @@
+ void R_InitSpriteLumps (void)
+ {
+     int		i;
+-    patch_t	*patch;
+ 	
+     firstspritelump = W_GetNumForName (DEH_String("S_START")) + 1;
+     lastspritelump = W_GetNumForName (DEH_String("S_END")) - 1;
+@@ -670,10 +687,16 @@
+ 	if (!(i&63))
+ 	    printf (".");
+ 
+-	patch = W_CacheLumpNum (firstspritelump+i, PU_CACHE);
+-	spritewidth[i] = SHORT(patch->width)<<FRACBITS;
+-	spriteoffset[i] = SHORT(patch->leftoffset)<<FRACBITS;
+-	spritetopoffset[i] = SHORT(patch->topoffset)<<FRACBITS;
++	// the patch header only (width, height, left and top offsets), not
++	// the whole sprite
++	{
++	    short hdr[4];
++	    lumpinfo_t *l = &lumpinfo[firstspritelump+i];
++	    W_Read (l->wad_file, l->position, hdr, sizeof(hdr));
++	    spritewidth[i] = SHORT(hdr[0])<<FRACBITS;
++	    spriteoffset[i] = SHORT(hdr[2])<<FRACBITS;
++	    spritetopoffset[i] = SHORT(hdr[3])<<FRACBITS;
++	}
+     }
+ }
+ 
+@@ -690,6 +713,15 @@
+     //  256 byte align tables.
+     lump = W_GetNumForName(DEH_String("COLORMAP"));
+     colormaps = W_CacheLumpNum(lump, PU_STATIC);
++#ifdef DG_COLORMAPS_SECTION
++    {
++        // A copy in a platform-placed section (e.g. on-chip memory).
++        static lighttable_t cm_copy[34 * 256] __attribute__((section(DG_COLORMAPS_SECTION), aligned(256)));
++        int len = W_LumpLength(lump);
++        memcpy(cm_copy, colormaps, len < (int)sizeof cm_copy ? len : (int)sizeof cm_copy);
++        colormaps = cm_copy;
++    }
++#endif
+ }
+ 
+ 
+@@ -865,6 +897,7 @@
+ 	    continue;
+ 
+ 	texture = textures[i];
++	R_EnsureLookup (i);
+ 	
+ 	for (j=0 ; j<texture->patchcount ; j++)
+ 	{
+--- a/doomgeneric/r_draw.c
++++ b/doomgeneric/r_draw.c
+@@ -132,16 +132,37 @@
+     // Inner loop that does the actual texture mapping,
+     //  e.g. a DDA-lile scaling.
+     // This is as fast as it gets.
+-    do 
++    // (locals: the byte store below may alias any global, which would
++    // otherwise be read again for every pixel; frac and its step shifted up
++    // by 9, so the texel index (frac >> 16) & 127 is the top 7 bits; four
++    // pixels per iteration)
++    {
++    const lighttable_t *colormap = dc_colormap;
++    const byte *source = dc_source;
++    unsigned f = (unsigned) frac << 9, fs = (unsigned) fracstep << 9;
++    unsigned n = (unsigned) count + 1;
++
++    for (; n >= 4; n -= 4)
+     {
+ 	// Re-map color indices from wall texture column
+ 	//  using a lighting/special effects LUT.
+-	*dest = dc_colormap[dc_source[(frac>>FRACBITS)&127]];
+-	
+-	dest += SCREENWIDTH; 
+-	frac += fracstep;
+-	
+-    } while (count--); 
++	dest[0] = colormap[source[f >> 25]];
++	f += fs;
++	dest[SCREENWIDTH] = colormap[source[f >> 25]];
++	f += fs;
++	dest[2 * SCREENWIDTH] = colormap[source[f >> 25]];
++	f += fs;
++	dest[3 * SCREENWIDTH] = colormap[source[f >> 25]];
++	f += fs;
++	dest += 4 * SCREENWIDTH;
++    }
++    for (; n; n--)
++    {
++	dest[0] = colormap[source[f >> 25]];
++	f += fs;
++	dest += SCREENWIDTH;
++    }
++    }
+ } 
+ 
+ 
+@@ -580,6 +601,7 @@
+ 
+ // start of a 64*64 tile image 
+ byte*			ds_source;	
++int			ds_lumpnum;
+ 
+ // just for profiling
+ int			dscount;
+@@ -622,6 +644,11 @@
+     // We do not check for zero spans here?
+     count = ds_x2 - ds_x1;
+ 
++    // (locals: the byte store below may alias any global, which would
++    // otherwise be read again for every pixel)
++    {
++    const lighttable_t *colormap = ds_colormap;
++    const byte *source = ds_source;
+     do
+     {
+ 	// Calculate current texture index in u,v.
+@@ -631,11 +658,12 @@
+ 
+ 	// Lookup pixel from flat texture tile,
+ 	//  re-index using light/colormap.
+-	*dest++ = ds_colormap[ds_source[spot]];
++	*dest++ = colormap[source[spot]];
+ 
+         position += step;
+ 
+     } while (count--);
++    }
+ }
+ 
+ 
+--- a/doomgeneric/r_draw.h
++++ b/doomgeneric/r_draw.h
+@@ -68,6 +68,7 @@
+ 
+ // start of a 64*64 tile image
+ extern byte*		ds_source;		
++extern int		ds_lumpnum;		// the flat's lump: ds_source is purgeable after its plane
+ 
+ extern byte*		translationtables;
+ extern byte*		dc_translation;
+--- a/doomgeneric/r_main.c
++++ b/doomgeneric/r_main.c
+@@ -111,6 +111,12 @@
+ void (*fuzzcolfunc) (void);
+ void (*transcolfunc) (void);
+ void (*spanfunc) (void);
++
++#ifdef DG_DRAW_HOOKS
++void DG_SetDrawFuncs(void);   // after the engine picks its drawers
++void DG_PlanesDone(void);     // after the floors and ceilings, before the masked things
++void DG_ViewDone(void);       // after the whole view, before anything is drawn over it
++#endif
+ 
+ 
+ 
+@@ -709,6 +715,10 @@
+ 	transcolfunc = R_DrawTranslatedColumnLow;
+ 	spanfunc = R_DrawSpanLow;
+     }
++#ifdef DG_DRAW_HOOKS
++    // the platform may replace the drawers (e.g. with a GPU's)
++    DG_SetDrawFuncs();
++#endif
+ 
+     R_InitBuffer (scaledviewwidth, viewheight);
+ 	
+@@ -880,11 +890,19 @@
+     NetUpdate ();
+     
+     R_DrawPlanes ();
++#ifdef DG_DRAW_HOOKS
++    // the platform's drawers finish the planes before the masked things go over them
++    DG_PlanesDone();
++#endif
+     
+     // Check for new console commands.
+     NetUpdate ();
+     
+     R_DrawMasked ();
++#ifdef DG_DRAW_HOOKS
++    // the platform's drawers finish the view before the status bar and menus go over it
++    DG_ViewDone();
++#endif
+ 
+     // Check for new console commands.
+     NetUpdate ();				
+--- a/doomgeneric/r_plane.c
++++ b/doomgeneric/r_plane.c
+@@ -416,6 +416,7 @@
+ 	// regular flat
+         lumpnum = firstflat + flattranslation[pl->picnum];
+ 	ds_source = W_CacheLumpNum(lumpnum, PU_STATIC);
++	ds_lumpnum = lumpnum;
+ 	
+ 	planeheight = abs(pl->height-viewz);
+ 	light = (pl->lightlevel >> LIGHTSEGSHIFT)+extralight;

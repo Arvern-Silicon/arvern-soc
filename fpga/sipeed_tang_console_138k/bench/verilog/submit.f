@@ -40,6 +40,11 @@ OSER10.v
 CLKDIV.v
 ELVDS_OBUF.v
 hdmi_rx_model.v
+perf_marks.v
+fill_monitor.v
+sim_ckpt.v
+cache_perf.v
+../../../../../arvern-ips/arv_sdram_controller/bench/verilog/sdram_model.v
 tb_arvern_fpga.v
 
 //=============================================================================

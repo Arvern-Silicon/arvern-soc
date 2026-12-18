@@ -21,9 +21,17 @@ logic and a small platform layer (video, input, timing, sound, files).
   or id Software's limited-use licence, at the user's choice
   ([`Wolf4SDL/license-gpl.txt`](Wolf4SDL/license-gpl.txt),
   [`Wolf4SDL/license-id.txt`](Wolf4SDL/license-id.txt)); **this port uses it
-  under GPL-2.0**, so the program built here is GPL-2.0. The port's own files
-  (`arv/`, `port/`, `stub/`, `tools/`, `sim/`) are BSD-3-Clause, which
+  under GPL-2.0**, so the program built here is GPL-2.0.
+  [`port/wolf4sdl.patch`](port/wolf4sdl.patch) changes Wolf4SDL's files and
+  carries lines of them, so it is GPL-2.0 too. The port's own files (`arv/`,
+  the rest of `port/`, `stub/`, `tools/`, `sim/`) are BSD-3-Clause, which
   GPL-2.0 accepts. The rest of this repository is not affected.
+- **The program's complete source** is attached as an asset on each relevant
+  [arvern-soc GitHub release](https://github.com/Arvern-Silicon/arvern-soc/releases),
+  alongside the microSD card's content (`tang-console-138k_sdcard.zip`), as
+  `tang-console-138k_wolf4SDL_source.zip`: the port and the drivers it
+  links, made by
+  [`../../tools/gpl_source_zip.py`](../../tools/gpl_source_zip.py).
 - `Wolf4SDL/mame/fmopl.c`: the MAME OPL2 emulator (MAME licence,
   non-commercial, [`Wolf4SDL/license-mame.txt`](Wolf4SDL/license-mame.txt)).
   The program does not use it (`port/opl_silent.c` stands in); only the
@@ -60,15 +68,23 @@ and the `.ADP` songs. The program changes to that folder
 make                         # -> wolf4SDL.elf (hardware), wolf4SDL_sim.elf (simulation)
 ../boot_menu/tools/sd_install.py wolf4SDL.elf /Volumes/<CARD> --name WOLF3D \
     --title "Wolfenstein 3D" --desc "id Software, 1992" \
-    --add data/AUDIOHED.WL1 --add data/AUDIOT.WL1 ...
+    --add data/AUDIOHED.WL1 --add data/AUDIOT.WL1 ... \
+    --add data/SOUNDS.SFX --add data/music/MUS00.ADP ...
 ```
+
+The card's `/APPS/WOLF3D` holds the eight `*.WL1` files, `SOUNDS.SFX` and
+the songs side by side: the program opens `MUSnn.ADP` in its own folder, so
+the files of `data/music/` are copied flat (`--add` keeps the base name),
+not into a `music/` folder. Only the `*.ADP` files go on the card (the
+`MUSnn.WAV` beside them are for listening on the host).
 
 The top `Makefile` builds both images in `arv/` (`obj/`, `obj_sim/`); the
 simulation build (`-DSIMULATION`) runs the game clock 500 times faster.
 Target: the RV32E core of the Tang (`rv32emc` with Zba, Zbb, Zbs, Zbc, Zcb;
-newlib and libgcc from the `rv32ec/ilp32e` multilib), 160 KB of program
-memory, 128 KB of SRAM (8 KB stack, the heap the rest), the Belenos VRAM.
-The image uses about 148 KB of the program memory.
+newlib-nano and libgcc from the `rv32ec/ilp32e` multilib). The program runs from
+the SDRAM: an image of about 155 KB that the boot menu loads, then its
+`.bss` and a 42 KB heap; the stack takes the 32 KB scratch SRAM; the Belenos
+VRAM holds what the GPU reads.
 
 ## Files
 
@@ -94,11 +110,11 @@ The image uses about 148 KB of the program memory.
 |---|---|
 | (always) | `#pragma pack(1)` only on the data-file structures, so the game's own structures stay aligned (a misaligned access traps on the core); `itoa` / `ltoa` as a small decimal conversion (no `snprintf`) |
 | `WOLF_NO_SIGNON` | no 64 KB sign-on picture, no "press a key" wait: the attract loop runs without input |
-| `WOLF_NO_FLOAT` | no floating point: the tangent, sine and ray-angle tables are constants made on the host with the original formulas (`port/gen_tables.c` checks them for every view width); the actors' `atan2` in whole degrees from a Q24 tangent table with exact 64-bit comparisons (the original's single-precision result but for 2 cases in 397 620 vectors, within 1e-5 degree of a whole degree); par times, view height, sprite rotation and the sound resampler in integer or fixed point |
+| `WOLF_NO_FLOAT` | no floating point: the tangent, sine and ray-angle tables are constants made on the host with the original formulas (`port/gen_tables.c` checks them for every view width); the actors' `atan2` in whole degrees from a Q24 tangent table with exact 64-bit comparisons (the original's single-precision result except for 2 cases in 397 620 vectors, within 1e-5 degree of a whole degree); par times, view height, sprite rotation and the sound resampler in integer or fixed point |
 | `WOLF_FIXEDMUL_INLINE` | the 16.16 multiply inlined (`mul` + `mulh`) |
-| `WOLF_PAGE_CACHE` | the `VSWAP` pages (walls, sprites, sounds) read on demand into 4 KB slots in VRAM, the least recently used replaced; one `lseek` and one `read` straight into the slot |
-| `WOLF_GR_CACHE` | the `VGAGRAPH` pictures read and expanded on demand: those from 4 KB into one 64000-byte VRAM slot (with the large texts at its end), the others into a 10 KB heap cache, least recently used freed (the two fonts stay, outside that budget); pictures kept planar and read through the planar layout; the Huffman decoder reads through a 256-byte buffer. A map's planes are expanded in that slot (emptied: its pictures are read again when drawn) rather than in heap buffers, which a level started from the menus (a saved game loaded) finds too fragmented |
-| `WOLF_MAP_TWO_PLANES`, `WOLF_PLATFORM_MAPS` | the optional third map plane neither allocated nor loaded; the two others in VRAM |
+| `WOLF_PAGE_CACHE` | the `VSWAP` pages (walls, sprites, sounds) read on demand into 4 KB VRAM slots, the least recently used replaced; one `lseek` and one `read` straight into the slot |
+| `WOLF_GR_CACHE` | the `VGAGRAPH` pictures read and expanded on demand: those of 4 KB and more into one 64000-byte slot in the SDRAM (with the large texts at its end), the others into a 10 KB heap cache, least recently used freed (the two fonts stay, outside that budget); pictures kept planar and read through the planar layout; the Huffman decoder reads through a 256-byte buffer. A map's planes are expanded in that slot (emptied: its pictures are read again when drawn) rather than in heap buffers, which a level started from the menus (a saved game loaded) finds too fragmented |
+| `WOLF_MAP_TWO_PLANES`, `WOLF_PLATFORM_MAPS` | the optional third map plane neither allocated nor loaded; the two others in the SDRAM |
 | `WOLF_SHIFTS_ON_DEMAND` | the palette flashes (damage, bonus) computed when needed (no 9 KB of tables) |
 | `WOLF_NO_ADLIB_MUSIC`, `WOLF_NO_DIGI` | no OPL synthesis and no 16-bit copies of the digitised sounds on the board: the sound comes from the streamed files instead |
 | `WOLF_STREAM_MUSIC`, `WOLF_STREAM_SFX` | music and sound effects streamed from the card (`arv/audio.c`, below) |
@@ -110,17 +126,18 @@ Files are opened unbuffered (`arv_fopen`: no 1 KB newlib buffer per file,
 FatFs has its own sector buffer) and `arv_fread` serves a request with one
 `read()`. `_stat` is implemented over FatFs.
 
-**VRAM** (272 KB): the displayed frame A (`0x00000`) and the drawn frame B
-(`0x10000`), 320 x 200 each; the page cache from `0x20000` (16 slots of 4
-KB, the last two the audio buffers); the 64000-byte big-picture slot; the
-two map planes (2 x 8 KB).
+**VRAM** (272 KB), what the GPU reads: the displayed frame A (`0x00000`)
+and the drawn frame B (`0x10000`), 320 x 200 each; the page cache from
+`0x20000` to the end (36 slots of 4 KB). What only the core reads is in the
+SDRAM: the 64000-byte big-picture slot, the two map planes (2 x 8 KB) and
+the audio buffers.
 
 **Video** (`arv/sdl_tang.c`): the game draws into frame B; its screen
 update is a Belenos GPU copy of B onto A. The palette is the Belenos LUT;
 the DPI scaler fits the 320 x 200 frame to the panel or the HDMI picture
 (HDMI: the board's video format with its AVI InfoFrame, HDMI audio and an
 SPD InfoFrame; the link is watched and restarted as the demos do, see
-[`../../lib/demo_kit/README.md`](../../lib/demo_kit/README.md)). With `WOLF_GPU_WALLS` a wall's 4 KB page in the cache is a
+[`../../lib/demo_kit/README.md`](https://arvern-silicon.com/docs/soc/demo_kit/)). With `WOLF_GPU_WALLS` a wall's 4 KB page in the cache is a
 64 x 64 texture whose rows are its columns: each wall column is one
 vertical texture span (`BLNS_SWAP_CL`), the texture and the step sent only
 when they change; columns under 6 pixels stay on the CPU. Sprites
@@ -138,14 +155,15 @@ through Wolf4SDL's OPL emulator, at 700 register writes a second as its IMF
 player); the effects are one bank (`SOUNDS.SFX`: each sound's digitised
 version or its rendered AdLib effect, 8-bit at 7042 Hz). The main loop
 keeps the buffers filled (a 4 KB ADPCM ring, 1 KB per effect channel, in
-VRAM); the I2S `TX_LOW` interrupt makes one stereo sample per free FIFO
-word: the music decoded, plus four effect channels (0 the player's weapons,
+the SDRAM); the I2S `TX_LOW` interrupt makes one stereo sample per two free FIFO
+words (each sample sent twice): the music decoded, plus four effect channels (0 the player's weapons,
 1 the bosses', 2 and 3 the rest) stepped to the output rate and panned.
 
 **Input**: one SDL joystick from a gamepad on either USB-A port: the d-pad
 as the axes, buttons {A, B, X, Y, -, -, Start, -, -, Select}; Wolf4SDL's
 joystick handling does the rest (A: attack and select, B: strafe and back,
-Start: the menu, Select: the next weapon).
+X: open and use, Y: run, Start: the menu, Select: the next weapon). Start > Quit, confirmed with A:
+back to the boot menu.
 
 **Card start**: a card left in the middle of a transfer (a program reset,
 the FPGA reloaded) misses the first initialisation; `disk_initialize` tries

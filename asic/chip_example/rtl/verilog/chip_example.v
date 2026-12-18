@@ -216,6 +216,7 @@ wire              [10:0] ccsr_bank;
 wire              [63:0] ccsr_reg_sel;
 wire              [31:0] ccsr_wdata;
 wire                     ccsr_wen;
+wire                     ccsr_ren;
 wire              [31:0] ccsr_rdata;
 
 // Debug Module Interface (DMI, APB) - DTM master <-> core DM slave
@@ -228,6 +229,12 @@ wire              [2:0]  dmi_pprot;
 wire                     dmi_pready;
 wire              [31:0] dmi_prdata;
 wire                     dmi_pslverr;
+
+// Cache sideband (no cache in this SoC: CACHE_IF_EN=0, outputs read 0)
+wire                     cache_inst_discard_o_unused;
+wire                     cache_inst_inval_o_unused;
+wire                     cache_data_clean_req_o_unused;
+wire                     cache_data_wfi_clean_o_unused;
 
 
 //////======================================================================================================================//////
@@ -249,6 +256,7 @@ parameter   SINGLE_CYCLE_BRANCH =  1;             // Taken-branch latency: 1=zer
 parameter   ASYNC_RST_EN        =  1'b1;          // Reset architecture: 1=async active-low reset (default), 0=synchronous reset
 parameter   DEBUG_EN            =  1;             // External debug (RISC-V Debug 1.0): 0=absent, 1=present (JTAG DTM instantiated below)
 parameter   DM_TRIGGER_NR       =  2;             // Sdtrig hardware triggers (0-8, only meaningful when DEBUG_EN=1)
+parameter   CACHE_IF_EN         =  0;             // Cache sideband: 0=absent (no cache in this SoC)
 
 arvern   #(.RV32E_EN            ( RV32E_EN            ),
            .SU_MODE_EN          ( SU_MODE_EN          ),
@@ -264,7 +272,8 @@ arvern   #(.RV32E_EN            ( RV32E_EN            ),
            .SINGLE_CYCLE_BRANCH ( SINGLE_CYCLE_BRANCH ),
            .ASYNC_RST_EN        ( ASYNC_RST_EN        ),
            .DEBUG_EN            ( DEBUG_EN            ),
-           .DM_TRIGGER_NR       ( DM_TRIGGER_NR       )) dut (
+           .DM_TRIGGER_NR       ( DM_TRIGGER_NR       ),
+           .CACHE_IF_EN         ( CACHE_IF_EN         )) dut (
 
 // AHB CLOCK & RESET
     .hclk_i                    ( free_clk_i                ),
@@ -308,6 +317,7 @@ arvern   #(.RV32E_EN            ( RV32E_EN            ),
     .ccsr_reg_sel_o            ( ccsr_reg_sel              ),
     .ccsr_wdata_o              ( ccsr_wdata                ),
     .ccsr_wen_o                ( ccsr_wen                  ),
+    .ccsr_ren_o                ( ccsr_ren                  ),
 
 // EXTERNAL DEBUG (RISC-V Debug 1.0) - DMI slave + status; inert when DEBUG_EN=0
     .dbgresetn_i               ( hresetn_i                 ),
@@ -350,7 +360,15 @@ arvern   #(.RV32E_EN            ( RV32E_EN            ),
     .time_val_i                ( aclint_time_val           ),
 
 // PLATFORM EVENTS (ZIHPM)
-    .hpm_platform_events_i     ( hpm_platform_events_i     )
+    .hpm_platform_events_i     ( hpm_platform_events_i     ),
+
+// CACHE SIDEBAND (no cache in this SoC)
+    .cache_inst_discard_o      ( cache_inst_discard_o_unused   ),
+    .cache_inst_inval_o        ( cache_inst_inval_o_unused     ),
+    .cache_data_wbuf_empty_i   (  1'b1                         ),
+    .cache_data_clean_req_o    ( cache_data_clean_req_o_unused ),
+    .cache_data_clean_ack_i    (  1'b0                         ),
+    .cache_data_wfi_clean_o    ( cache_data_wfi_clean_o_unused )
 
 );
 
@@ -443,6 +461,7 @@ arv_custom_csr #(.NR_USR_RW(2), .NR_USR_RO(1),
     .ccsr_reg_sel_i            ( ccsr_reg_sel                                                        ),
     .ccsr_wdata_i              ( ccsr_wdata                                                          ),
     .ccsr_wen_i                ( ccsr_wen                                                            ),
+    .ccsr_ren_i                ( ccsr_ren                                                            ),
     .ccsr_rdata_o              ( ccsr_rdata                                                          )
 );
 

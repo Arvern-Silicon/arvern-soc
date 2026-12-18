@@ -20,7 +20,8 @@ board support in `../../bsp`.
   interrupts taken so far and the pin just serviced.
 
 PLIC sources on this board: 1–26 GPIO pins 0–25, 27 KEY, 28 SW, 32–47 Arduino GPIO
-pins 0–15; 29–31 are tied 0 (`de0_board.h`). KEY and SW reach the hart only through the PLIC.
+pins 0–15; 29–31 the touch panel (`de0_board.h`), silent here: the touch SPI and GPIO
+reset with their interrupts off. KEY and SW reach the hart only through the PLIC.
 
 ## Phases
 

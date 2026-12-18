@@ -3,17 +3,21 @@
 like a real card (an MBR, one FAT12 partition), written as sd_image.bin and
 sd_image.mem (one byte per line, for $readmemh by sim/rtl_sim/src/sd_card_img.v).
 
-   gen_card.py out_dir [crc]  (reads out_dir/app_a.bin and out_dir/app_b.bin)
+   gen_card.py out_dir [crc] [apps=DIR] [NAME=FILE]...
+reads DIR/app_a.bin and DIR/app_b.bin (DIR: out_dir by default); each
+NAME=FILE puts a copy of FILE at the root under NAME (the boot loader's
+test: the menu image, ../../boot_loader/Makefile).
 
 /APPS holds, in name order:
    APPA/      APP.BIN (test program A, a few bytes: read straight into place), APP.TXT,
               APP.CRC (its CRC-32)
-   APPB/      APP.BIN (test program B, about 159 KB: over the loader block), APP.TXT;
+   APPB/      APP.BIN (test program B, about 159 KB), APP.TXT;
               with "crc", APP.CRC (the check then runs on the load the test starts)
    EMPTY/     no APP.BIN: not listed
    GROUP/     no APP.BIN, a folder of programs: APP.TXT and APPC/ (program A
               again, with its APP.TXT): listed last, opened by the menu
-   HUGE/      an APP.BIN one word over the size limit: listed, refused
+   HUGE/      an APP.BIN one word over the size limit (its directory entry
+              says so; one sector of data): listed, refused
    NOTES.TXT  a file, not a folder: ignored
 The test programs (apptest.S) check the sum of their image against their
 last word, filled in here.
@@ -31,7 +35,16 @@ CLUSTERS = (SECTORS - DATA_LBA) // SPC
 assert CLUSTERS < 4085 and (CLUSTERS + 2) * 3 // 2 <= FAT_SECS * 512   # FAT12
 
 
-APP_MAX = 0x28000 - 256
+APP_MAX = 16 * 1024 * 1024          # link.ld _app_max: half the SDRAM
+
+
+class Declared(bytes):
+    """File content whose directory entry declares another size (HUGE: the
+    menu refuses it from its size alone, it never reads it)."""
+    def __new__(cls, data, size):
+        o = super().__new__(cls, data)
+        o.declared = size
+        return o
 
 
 def with_sum(img):
@@ -46,10 +59,10 @@ def crc(data):
     return b"%08X\r\n" % zlib.crc32(data)
 
 
-def files(out, b_crc):
-    a = with_sum(open(os.path.join(out, "app_a.bin"), "rb").read())
-    b = with_sum(open(os.path.join(out, "app_b.bin"), "rb").read())
-    appb = {"APP.BIN": b, "APP.TXT": b"Test program B\r\nOver the loader block: in place, staged, in place\r\n"}
+def files(apps, b_crc):
+    a = with_sum(open(os.path.join(apps, "app_a.bin"), "rb").read())
+    b = with_sum(open(os.path.join(apps, "app_b.bin"), "rb").read())
+    appb = {"APP.BIN": b, "APP.TXT": b"Test program B\r\nA larger image: 159 KB\r\n"}
     if b_crc:
         appb["APP.CRC"] = crc(b)
     return {
@@ -58,7 +71,7 @@ def files(out, b_crc):
         "EMPTY": {"README.TXT": b"No program here.\r\n"},
         "GROUP": {"APP.TXT": b"Test folder\r\nPrograms in a folder\r\n",
                   "APPC": {"APP.BIN": a, "APP.TXT": b"Test program C\r\nProgram A in a folder\r\n"}},
-        "HUGE":  {"APP.BIN": bytes(APP_MAX + 4)},
+        "HUGE":  {"APP.BIN": Declared(bytes(512), APP_MAX + 4)},
         "NOTES.TXT": b"Test card of the boot_menu simulation.\r\n",
     }
 
@@ -104,7 +117,7 @@ class Fat12:
             if isinstance(v, dict):
                 ents.append(self.entry(name, 0x10, self.directory(v, me), 0))
             else:
-                ents.append(self.entry(name, 0x20, self.alloc(v), len(v)))
+                ents.append(self.entry(name, 0x20, self.alloc(v), getattr(v, "declared", len(v))))
         return ents
 
     def build(self, tree):
@@ -133,8 +146,13 @@ class Fat12:
 
 
 def main():
-    out = sys.argv[1]
-    tree = {"APPS": files(out, sys.argv[2:] == ["crc"]), "MEDIA": {"PICTURES": {}, "MUSIC": {}}}
+    out, opts = sys.argv[1], sys.argv[2:]
+    apps = next((o[5:] for o in opts if o.startswith("apps=")), out)
+    tree = {"APPS": files(apps, "crc" in opts), "MEDIA": {"PICTURES": {}, "MUSIC": {}}}
+    for o in opts:
+        name, eq, path = o.partition("=")
+        if eq and name != "apps":
+            tree[name] = open(path, "rb").read()
     part = Fat12().build(tree)
     mbr = bytearray(512)
     mbr[446:462] = struct.pack("<B3sB3sII", 0x00, b"\0\x01\0", 0x01, b"\xFE\xFF\xFF", PART_LBA, SECTORS)

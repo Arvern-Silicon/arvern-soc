@@ -1,16 +1,104 @@
 # Changelog
 
-All notable changes to the aRVern SoC examples (the `chip_example` ASIC integration and the
-DE0-Nano-SoC FPGA build) are listed here. Versions follow
+All notable changes to the aRVern SoC examples (the `chip_example` ASIC integrations and the
+FPGA builds) are listed here. Versions follow
 [Semantic Versioning](https://semver.org/) and are released together with the aRVern core and IPs.
 
 ## Versions
 
 | Version | Date |
 |---|---|
+| [2.0.0](#v2.0.0) | Dec 18, 2026 |
 | [1.1.0](#v1.1.0) | Nov 14, 2026 |
 | [1.0.0](#v1.0.0) | Oct 2, 2026 |
 | [0.1.0-preview](#v0.1.0-preview) | Jun 24, 2026 |
+
+<a id="v2.0.0"></a>
+
+## 2.0.0
+
+The Tang Console now runs its programs from an external SDRAM behind instruction and data
+caches, started by a boot loader, and gains Freedoom and Flashback. The DE0-Nano-SoC gains
+its touch panel and an air-quality station, and a second ASIC example covers the
+external-memory paths. Built on aRVern core 1.1.0, the 1.2.0 IP library and Belenos 1.0.0.
+
+### Added
+
+- **SDRAM and caches** (Tang): the 32 MB Sipeed SDRAM module at `0x4000_0000` (uncached
+  alias at `0x5000_0000`), on `arv_sdram_controller` behind 32 KB instruction and data
+  caches (`arv_cache`)
+  ([README](fpga/sipeed_tang_console_138k/README.md#the-sdram-and-its-caches)).
+- **`chip_example_extmem`**: an ASIC synthesis example with the same SDRAM and caches
+  ([README](asic/chip_example_extmem/README.md)).
+- **Boot loader** (Tang): the bitstream's firmware; it loads the boot menu, `MENU.BIN` at
+  the card's root, into the SDRAM and starts it. Without a menu it shows why, and the
+  card stays writable over the J-Link
+  ([README](fpga/sipeed_tang_console_138k/software/apps/boot_loader/README.md)).
+- **Freedoom** (Tang): the Doom engine playing the Freedoom IWADs from the microSD card,
+  with sound effects and music
+  ([README](fpga/sipeed_tang_console_138k/software/apps/freedoom/README.md)).
+- **Flashback** (Tang): REminiscence, playing the user's own copy of the DOS release,
+  with sound ([README](fpga/sipeed_tang_console_138k/software/apps/flashback/README.md)).
+- **Return to the menu** (Tang): programs go back to the boot menu without a reset, from
+  their quit entry or with Select + Start.
+- **Boot menu list** (Tang): a scroll bar, the selection's position, paging and
+  wrap-around.
+- **Getting started** (Tang): from a new board to a game, then to a breakpoint
+  ([guide](fpga/sipeed_tang_console_138k/doc/getting_started.md)).
+- **`sd_to_fpga`** (Tang): a BL616 image that leaves the microSD slot to the FPGA when
+  the board runs from a power adapter
+  ([README](fpga/sipeed_tang_console_138k/software/bl616/sd_to_fpga/README.md)).
+- **Benchmarks** (Tang, simulation): `bench_mem`, `bench_media`, `bench_video`,
+  `bench_lua` and `bench_lvgl` exercise the SDRAM and the caches; `tst_sdram` is their
+  directed test.
+- **Simulation** (Tang): an SDRAM model with the program preloaded, a per-frame
+  performance report (`perf.csv`) with a `perf` regression tier, and checkpoints
+  (`-ckpt_save`, `-ckpt_load`).
+- **Touch panel** (DE0-Nano-SoC): the LT24's touch ADC on an `apb_spi` (`0x1004_3000`)
+  and a two-pin `apb_gpio` (`0x1004_4000`), PLIC sources 29–31, with the `tst_touch` test
+  ([README](fpga/alteral_de0_nano_soc/README.md#touch-panel)).
+- **Air-quality station** (DE0-Nano-SoC): the `air_quality` app on a BME688, a PCF8523
+  RTC, an MB85RS2MTA FRAM and a DS18B20 on the Arduino header, with their drivers, bench
+  models and the `tst_sensors` test. An `apb_i2c` (`0x1004_5000`) and a second `apb_spi`
+  (`0x1004_6000`) are alternate functions of the Arduino GPIO (PLIC sources 48–49);
+  1-Wire is driven by software
+  ([README](fpga/alteral_de0_nano_soc/README.md#air-quality-sensors)).
+- **Board tools** (Tang): `sdlink.py mv` moves files on the card; `demo_video.py`
+  captures a video of the screen over the J-Link.
+- **Source of the GPL programs** (Tang): `gpl_source_zip.py` makes the complete source
+  of each GPL program on the card (Freedoom, Flashback, Keen 4, Wolfenstein 3D),
+  attached to the release.
+- **`run_syn -opt timing`** (ASIC examples): optimises every failing path, without area
+  recovery.
+
+### Changed
+
+- **Programs run from the SDRAM** (Tang): the boot menu loads every program there, so
+  programs, the audio player's modules and the picture viewer's pictures can be much
+  larger. The program memory (the boot loader or a `tst_*` test) and the scratch SRAM
+  (stacks) are 32 KB each.
+- **Bitstream builds** (Tang): `0_create_bitstream.sh` rebuilds the configuration that
+  last met timing on each display and searches for a new one only when it no longer
+  does; the top's new `PNR_SEED` parameter varies the placement
+  ([building](fpga/sipeed_tang_console_138k/README.md#building)).
+- **New core ports**: the debug stop-time output freezes the ACLINT's `mtime` while the
+  core is halted on the FPGA builds; the cache sideband (`CACHE_IF_EN`) is wired to the
+  caches on the Tang Console and in `chip_example_extmem`, and off elsewhere; the custom
+  CSR read enable (`ccsr_ren_o`) drives the custom CSR example in the ASIC examples.
+
+### Upgrading from 1.1.0
+
+1. Check out the matching releases of `arvern`, `arvern-ips` and `arvern-belenos` next
+   to this repository.
+2. Tang Console: fit the Sipeed SDRAM module on the SDRAM0 header; the programs run
+   from it.
+3. Tang Console: program the boot loader bitstream (`tang-console-138k_boot_loader_*.zip`,
+   or `0_create_bitstream.sh boot_loader`; it replaces the boot menu bitstream) and copy
+   the new card content (`MENU.BIN`, `APPS`, `MEDIA`).
+4. Tang Console programs of your own: link them at `0x4000_0000`, with the stack in the
+   scratch SRAM, and enable both caches at start-up, as the apps' `link.ld` and
+   `startup.S` do; then install them again with `sd_install.py`.
+5. DE0-Nano-SoC: nothing to do; the new peripherals are additions to the map.
 
 <a id="v1.1.0"></a>
 
@@ -62,7 +150,7 @@ board, the Sipeed Tang Console 138K, with games, LVGL and demos. Built on aRVern
 - **DE0-Nano-SoC display**: the LT24 module on the GPIO 0 header, driven by Belenos.
 - **DE0-Nano-SoC debug header**: JTAG on GPIO 1 pins 31–40, the same J-Link wiring as the
   Tang's J10 so one cable serves both boards.
-- Board I/O sits behind an AHB-to-APB bridge, which carries the AHB master ID.
+- Board I/O sits behind an AHB-to-APB bridge, which carries the AHB manager ID.
 
 ### Upgrading from 1.0.0
 
@@ -96,7 +184,7 @@ First stable release, built on aRVern core 1.0.0 and the 1.0.0 IP library.
 - **PMP**: a `PMP_NR` parameter on the FPGA build, set to 4 entries by default.
 - **Lint and constraints**: VC Static lint flows for both examples, DFT signals with
   low-frequency clock-crossing constraints, JTAG timing constraints and violation reports.
-- **Timing tools**: a timing summary, a sweep runner and a summarizer for the synthesis flows.
+- **Timing tools**: a timing summary, a sweep runner and a summariser for the synthesis flows.
 
 ### Changed
 

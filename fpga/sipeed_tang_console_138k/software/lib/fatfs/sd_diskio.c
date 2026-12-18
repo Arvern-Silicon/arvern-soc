@@ -30,6 +30,7 @@ static apb_spi_t    spi;
 static apb_spi_sd_t card;
 static DSTATUS      stat = STA_NOINIT;
 static uint32_t     bounce[128];
+static uint32_t     crc_retries;            /* of the cards initialised before */
 
 DSTATUS disk_status(BYTE pdrv)
 {
@@ -42,6 +43,8 @@ DSTATUS disk_initialize(BYTE pdrv)
     if (pdrv)
         return STA_NOINIT;
     stat = STA_NOINIT;
+    crc_retries += card.crc_retries;
+    card.crc_retries = 0u;
     if (apb_spi_init(&spi, &cfg) != APB_SPI_OK)
         return stat;
     /* A card left in the middle of a transfer (the previous program reset)
@@ -54,6 +57,11 @@ DSTATUS disk_initialize(BYTE pdrv)
             stat = 0;
     }
     return stat;
+}
+
+uint32_t sd_disk_crc_retries(void)
+{
+    return crc_retries + card.crc_retries;
 }
 
 DRESULT disk_read(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count)

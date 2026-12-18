@@ -1,11 +1,10 @@
 #
 # apptest.S - test program of the boot_menu simulation, put on the simulated
 # card as an APP.BIN. It sums the 32-bit words of its own image (in the
-# program memory, from 0x20000000 up to app_sum) and compares the result with
+# SDRAM, from 0x40000000 up to app_sum) and compares the result with
 # app_sum, which sim/gen_card.py fills in: the LED register shows APP_ID when
-# they match, 0xEE when they do not. APP_PAD bytes of padding size the image:
-# past the menu's loader block, a launch moves all three parts (read in place
-# below the block, staged over it, read in place above it).
+# they match, 0xEE when they do not. APP_PAD bytes of padding size the image.
+# The menu loads it into the SDRAM at 0x40000000 and starts it there.
 #
 
 .section .text
@@ -14,7 +13,7 @@
 _start:
     csrsi 0x744, 8                   # mnstatus.NMIE = 1
     csrw  mstatush, x0               # mstatus.MDT   = 0
-    li    a0, 0x20000000
+    li    a0, 0x40000000
     la    a1, app_sum
     li    a2, 0
 1:  lw    t0, 0(a0)

@@ -16,9 +16,9 @@ static FIL   files[NFILES];
 static char  used[NFILES];
 /* Fast seek (FF_USE_FASTSEEK): a read-only file gets a cluster link map, so a
  * seek (a page of VSWAP, a sound of the bank) does not walk the cluster chain
- * from the start; 12 words map a file in up to 5 fragments, a more fragmented
+ * from the start; 64 words map a file in up to 31 fragments, a more fragmented
  * one seeks the plain way */
-#define CLMT_N 12
+#define CLMT_N 64
 static DWORD clmt[NFILES][CLMT_N];
 
 extern char _heap_start[], _heap_end[];
@@ -120,7 +120,9 @@ int _fstat(int fd, struct stat *st) { memset(st, 0, sizeof(*st)); st->st_mode = 
 int _isatty(int fd) { return fd < 3; }
 int _getpid(void) { return 1; }
 int _kill(int pid, int sig) { (void) pid; (void) sig; errno = EINVAL; return -1; }
-void _exit(int code) { (void) code; for (;;) ; }
+void arv_quit(void);
+/* exit(0), the game's Quit: back to the boot menu (sdl_tang.c); an error stays here, for the debugger */
+void _exit(int code) { if (code == 0) arv_quit(); for (;;) ; }
 int _unlink(const char *name) { return (f_unlink(name) == FR_OK) ? 0 : -1; }
 int _gettimeofday(void *tv, void *tz) { (void) tv; (void) tz; return -1; }
 

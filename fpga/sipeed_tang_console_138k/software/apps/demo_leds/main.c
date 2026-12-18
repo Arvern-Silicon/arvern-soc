@@ -36,7 +36,8 @@
 //    9 POLICE      double strobes, left then right
 //   10 SUPERNOVA   a pulse that speeds up until it burns steady, then fades
 //
-// BOARD CONTROLS : KEY[1] = next show (KEY[0] = reset).
+// BOARD CONTROLS : KEY[1] = next show (KEY[0] = reset). Select + Start on a
+// USB gamepad: back to the boot menu.
 //----------------------------------------------------------------------------
 
 #include "tang_board.h"
@@ -44,6 +45,7 @@
 #include "ahb_aclint.h"
 #include "arvern_irq.h"
 #include "SEGGER_RTT.h"
+#include "demo_quit.h"
 
 #define rtt_printf(...)  SEGGER_RTT_printf(0, __VA_ARGS__)
 
@@ -333,6 +335,13 @@ static void poll_rtt_commands(void)
     }
 }
 
+#ifndef SIMULATION
+static void leds_off(void)
+{
+    lks_led_set(&lks, 0u);
+}
+#endif
+
 //=============================================================================
 // main
 //=============================================================================
@@ -352,6 +361,9 @@ int main(void)
     uint32_t duty0 = 0u, duty1 = 0u;
     uint32_t key_q = 0u;
     uint32_t last  = aclint_mtime_lo(&aclint);
+#ifndef SIMULATION
+    uint32_t pad_ms = 0u;
+#endif
 
     show_start(S_BREATHE);
 
@@ -374,6 +386,12 @@ int main(void)
                 show_start((show + 1u < NUM_SHOWS) ? show + 1u : 0u);
             key_q = key;
             poll_rtt_commands();
+#ifndef SIMULATION
+            if (++pad_ms >= 16u) {                              // the gamepads, about once a frame
+                pad_ms = 0u;
+                demo_quit_poll(leds_off);
+            }
+#endif
         }
 
         // Brightness: one sigma-delta step per LED

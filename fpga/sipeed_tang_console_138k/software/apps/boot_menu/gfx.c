@@ -27,7 +27,7 @@
 // The rectangles, the text and the 2-bit coverage bitmaps (the wordmark) are
 // the GPU's too, the same pixels as the CPU's: fills (the background one per
 // band of the gradient), colour expansions with the source pushed through
-// the command FIFO (the font and the bitmaps are in the program memory). The
+// the command FIFO (the font and the bitmaps are in the menu image). The
 // CPU drawing that is left waits for them (gfx_sync).
 //----------------------------------------------------------------------------
 #include <string.h>
@@ -191,7 +191,7 @@ typedef struct {
     uint8_t  kind, c;
 } star_t;
 
-static star_t   star[STAR_NR];
+static star_t   star[STAR_NR] __attribute__((section(".sdram_bss")));   // in the SDRAM (link.ld)
 static bool     stars_on, warp;
 static unsigned warp_lv;                    // 0 .. 16: the jump's speed
 static uint32_t rng = 0x2545F491u;

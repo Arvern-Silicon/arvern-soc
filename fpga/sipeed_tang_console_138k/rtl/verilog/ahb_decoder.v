@@ -16,12 +16,13 @@
 module  ahb_decoder #(
     parameter             ROM_SIZE     = 8*1024,                // Size of the program memory (in Bytes)
     parameter             SRAM_NX_SIZE = 8*1024,                // Size of the data SRAM (in Bytes)
-    parameter             VRAM_SIZE    = 8*1024                 // Size of the Belenos VRAM window (in Bytes)
+    parameter             VRAM_SIZE    = 8*1024,                // Size of the Belenos VRAM window (in Bytes)
+    parameter             SDRAM_SIZE   = 32*1024*1024           // Size of the SDRAM (in Bytes, power of two)
 ) (
 
 // DECODER INTERFACES
     input  wire    [31:0] decoder_addr_i,
-    output wire     [6:0] decoder_1hot_o
+    output wire     [7:0] decoder_1hot_o
 );
 
 
@@ -33,7 +34,7 @@ module  ahb_decoder #(
 // decoder: Gowin synthesis otherwise shares them with address compares in
 // other blocks (the Belenos VRAM port) and places them there
 wire [31:0] addr      /* synthesis syn_keep=1 */;
-wire  [6:0] dec_1hot  /* synthesis syn_keep=1 */;
+wire  [7:0] dec_1hot  /* synthesis syn_keep=1 */;
 assign      addr           = decoder_addr_i;
 assign      decoder_1hot_o = dec_1hot;
 
@@ -44,6 +45,8 @@ assign dec_1hot[3]  = (addr>=32'h02000000) & (addr<(32'h02010000             ));
 assign dec_1hot[4]  = (addr>=32'h10050000) & (addr<(32'h10051000             )); //   4KB  Belenos registers
 assign dec_1hot[5]  = (addr>=32'h82000000) & (addr<(32'h82000000+VRAM_SIZE   )); //   Belenos VRAM window
 assign dec_1hot[6]  = (addr>=32'h0C000000) & (addr<(32'h0C400000             )); //   4MB  PLIC
+assign dec_1hot[7]  = (((addr>=32'h40000000) & (addr<(32'h40000000+SDRAM_SIZE ))) |     //   SDRAM (executable) and
+                       ((addr>=32'h50000000) & (addr<(32'h50000000+SDRAM_SIZE ))));     //   its uncached alias
 
 
 endmodule

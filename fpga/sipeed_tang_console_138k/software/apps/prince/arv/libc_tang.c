@@ -19,6 +19,8 @@
 #include <stdarg.h>
 #include <stdint.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
 #include "tang.h"
 
 typedef struct { char *buf; size_t size, n; } out_t;
@@ -143,9 +145,12 @@ int arv_printf(const char *fmt, ...)
 
 int arv_puts_nl(const char *s) { arv_puts(s); arv_putc('\n'); return 0; }
 
+/* exit(0), the game's quit: back to the boot menu; an error stops here, for the debugger */
 void arv_exit(int code)
 {
     arv_printf("prince: exit %d\n", code);
+    if (code == 0)
+        arv_quit();
     arv_halt();
 }
 
@@ -155,6 +160,22 @@ extern char _heap_start[], _heap_end[];
 static char *brk_ptr = _heap_start;
 
 char *arv_heap_brk(void) { return brk_ptr; }
+
+/* newlib's own calls (abort, an assert's message): stdout and stderr on the
+ * TTY, no other file (stdio_tang.c has the game's); _exit is exit */
+__attribute__((used)) void _exit(int code) { arv_exit(code); }
+__attribute__((used)) int _write(int fd, const void *buf, size_t n)
+{
+    const char *c = buf;
+    if (fd != 1 && fd != 2) { errno = EBADF; return -1; }
+    for (size_t i = 0; i < n; i++)
+        arv_putc(c[i]);
+    return (int) n;
+}
+__attribute__((used)) int _read(int fd, void *buf, size_t n) { (void) fd; (void) buf; (void) n; errno = EBADF; return -1; }
+__attribute__((used)) int _close(int fd) { (void) fd; errno = EBADF; return -1; }
+__attribute__((used)) off_t _lseek(int fd, off_t off, int whence) { (void) fd; (void) off; (void) whence; errno = EBADF; return -1; }
+__attribute__((used)) int _fstat(int fd, struct stat *st) { (void) fd; (void) st; errno = EBADF; return -1; }
 
 void *_sbrk(ptrdiff_t incr)
 {

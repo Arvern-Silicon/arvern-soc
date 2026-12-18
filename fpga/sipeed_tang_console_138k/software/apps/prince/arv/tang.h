@@ -18,12 +18,12 @@
  *            to it at its next frame (psdl_tang.c; ARV_PRESENT_COPY: frame 0
  *            only, the copy into it timed against the scan as before)
  *   0x1F400  the frame the game draws in
- *   0x2EE00  the digitised sound that plays (16 KB)
- *   0x32E00  the music ring (8 KB)
- *   0x34E00  the font's glyphs (5 KB: 4111 bytes used)
- *   0x36200  picosdl's surface arena (8 KB: the peels, so that the GPU draws
+ *   0x2EE00  the font's glyphs (5 KB: 4111 bytes used)
+ *   0x30200  picosdl's surface arena (8 KB: the peels, so that the GPU draws
  *            them too; psdl_tang.c)
- *   0x38200  the image cache (pak.c), to the end (47.5 KB)
+ *   0x32200  the image cache (pak.c), to the end (71.5 KB)
+ * What only the core reads is in the SDRAM (.bss): the digitised sound that
+ * plays (a whole pack entry, up to 64 KB) and the music ring (8 KB).
  *----------------------------------------------------------------------------*/
 #ifndef TANG_H
 #define TANG_H
@@ -37,21 +37,23 @@
 #define VRAM_FRAME      0x00000u               /* displayed frame 0 */
 #define VRAM_FRAME1     (VRAM_FRAME + FRAME_BYTES)   /* displayed frame 1 */
 #define VRAM_BACK       (VRAM_FRAME1 + FRAME_BYTES)
-#define VRAM_SOUND      (VRAM_BACK + FRAME_BYTES)
-#define VRAM_SOUND_SIZE 0x04000u
-#define VRAM_MUSIC      (VRAM_SOUND + VRAM_SOUND_SIZE)
-#define VRAM_MUSIC_SIZE 0x02000u
-#define VRAM_FONT       (VRAM_MUSIC + VRAM_MUSIC_SIZE)
+#define VRAM_FONT       (VRAM_BACK + FRAME_BYTES)
 #define VRAM_FONT_SIZE  0x01400u               /* 4111 bytes used (font_pixels_used) */
 #define VRAM_ARENA      (VRAM_FONT + VRAM_FONT_SIZE)
 #define VRAM_ARENA_SIZE 0x02000u               /* PSDL_ARENA_BYTES (Makefile) */
 #define VRAM_CACHE      (VRAM_ARENA + VRAM_ARENA_SIZE)
 #define VRAM_CACHE_SIZE (VRAM_BYTES - VRAM_CACHE)
-_Static_assert(VRAM_CACHE == 0x38200u, "the VRAM map of the comment above");
+_Static_assert(VRAM_CACHE == 0x32200u, "the VRAM map of the comment above");
 #define FRAME_W         320u
 #define FRAME_H         200u
 
 extern uint8_t *const arv_vram;
+
+/* In the SDRAM: the digitised sound that plays (audio.c; a pack entry's
+ * length is 16 bits, so a whole sound fits) and the music ring (music.c) */
+#define ARV_SOUND_SIZE  0x10000u
+#define ARV_MUSIC_SIZE  0x02000u
+extern uint8_t arv_sound[ARV_SOUND_SIZE];
 
 /* board.c (or the simulator's stand-in) */
 int      arv_printf(const char *fmt, ...);
@@ -61,7 +63,15 @@ uint32_t arv_mtime(void);
 uint32_t arv_time_hz(void);
 void     arv_board_start(void);
 void     arv_board_poll(void);                 /* once a frame                         */
+#ifdef SIM_PERF
+/* The bench's performance reporter (perf_marks.v): trace_mark, the present
+ * count, at each present (arv_board_poll); trace_wait 1 / 0 around a delay
+ * (psdl_backend_delay_ms) and the wait for the flip (frame_copy) */
+extern volatile uint32_t trace_mark, trace_wait;
+#endif
 void     arv_halt(void) __attribute__((noreturn));
+void     arv_quit(void);                              /* back to the boot menu      */
+void     arv_exit(int code) __attribute__((noreturn));   /* 0: arv_quit, else halt  */
 int      arv_chdir(const char *path);
 void     arv_palette_set(unsigned first, unsigned n, const uint32_t *rgb);
 

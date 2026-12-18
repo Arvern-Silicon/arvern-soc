@@ -14,6 +14,35 @@
 ###############################################################################
 #                            Parameter Check                                  #
 ###############################################################################
+#----------------------------------------------------------------------------
+# Memory guard: the simulator is killed above ARV_SIM_MEM_MB of resident memory
+# (default 4096). A zero-delay loop in the design makes the simulator's event
+# queue grow without bound; this turns it into a failing test instead of an
+# exhausted machine. Ctrl-C still stops the simulation.
+#----------------------------------------------------------------------------
+arv_sim_guard() {
+    local lim_mb=${ARV_SIM_MEM_MB:-4096}
+    "$@" &
+    local pid=$!
+    ( while kill -0 $pid 2>/dev/null; do
+          rss=$(ps -o rss= -p $pid 2>/dev/null | tr -d ' ')
+          if [ -n "$rss" ] && [ "$rss" -gt $(( lim_mb * 1024 )) ]; then
+              kill -9 $pid 2>/dev/null
+              echo "ERROR: simulation killed by the memory guard: $(( rss / 1024 )) MB resident (limit ${lim_mb} MB, ARV_SIM_MEM_MB)"
+              exit 0
+          fi
+          sleep 1
+      done ) &
+    local wd=$!
+    trap "kill -9 $pid $wd 2>/dev/null; exit 130" INT TERM
+    wait $pid
+    local st=$?
+    trap - INT TERM
+    kill $wd 2>/dev/null
+    wait $wd 2>/dev/null
+    return $st
+}
+
 if [ $# -ne 3 ]; then
   echo "ERROR    : wrong number of arguments"
   echo "USAGE    : rtlsim.sh <top module> <stimulus file> <submit file>"
@@ -83,9 +112,9 @@ if [ "$VERILOG_SIMULATOR" = iverilog ]; then
     echo "Running simulation with: Icarus Verilog (iverilog)"
 
     if [[ $(uname -s) == CYGWIN* ]]; then
-        vvp.exe ./simv ${SIMULATION_PLUSARGS:-}
+        arv_sim_guard vvp.exe ./simv ${SIMULATION_PLUSARGS:-}
     else
-        ./simv ${SIMULATION_PLUSARGS:-}
+        arv_sim_guard ./simv ${SIMULATION_PLUSARGS:-}
     fi
 
 elif [ "$VERILOG_SIMULATOR" = verilator ]; then
@@ -119,7 +148,7 @@ elif [ "$VERILOG_SIMULATOR" = verilator ]; then
         $vargs $sdl_args +incdir+. -f $SUBMIT_FLAT \
         --top-module $1 --Mdir obj_dir -o simv > verilator_build.log 2>&1 \
         || { tail -40 verilator_build.log; exit 1; }
-    ./obj_dir/simv +verilator+rand+reset+1 ${SIMULATION_PLUSARGS:-}
+    arv_sim_guard ./obj_dir/simv +verilator+rand+reset+1 ${SIMULATION_PLUSARGS:-}
 
 else
 

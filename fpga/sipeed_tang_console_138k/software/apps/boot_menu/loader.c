@@ -9,12 +9,12 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Full license text is available in the LICENSE file at the repository root.
 //----------------------------------------------------------------------------
-// The loader (see loader.h). An image is read in three parts, at sector
-// boundaries around the loader block: [0, a) straight into place, [a, b)
-// into the staging area, [b, size) straight into place, its CRC-32 computed
-// on the way. Once the first byte is written the menu is gone: a read error
-// or a CRC mismatch stops here, with the error on the LEDs and the TTY (and
-// on the screen for a mismatch); the mode button reloads the menu.
+// The loader (see loader.h). The image is read straight into the SDRAM at
+// 0x40000000 (through the D-cache, write-through), its CRC-32 computed on the
+// way, then started (stub.S). The menu stays in the program memory: a read
+// error or a CRC mismatch stops here, with the error on the LEDs and the TTY
+// (and on the screen for a mismatch); the mode button, or KEY[0], brings the
+// menu back.
 //----------------------------------------------------------------------------
 #include <stdint.h>
 #include <string.h>
@@ -22,12 +22,13 @@
 #include "led_key_sw.h"
 #include "ff.h"
 #include "loader.h"
+#include "tang_video.h"
 
 #define CHUNK       4096u                   // file read size
 
 extern lks_t lks;
-extern char  _loader_start[], _loader_end[], _stage_start[], _app_max[];
-extern void  boot_launch(const void *src, uint32_t bytes, void *dst) __attribute__((noreturn));
+extern char  _app_base[];
+extern void  boot_launch(void) __attribute__((noreturn));
 
 static uint32_t crc_table[256], crc;
 
@@ -91,26 +92,23 @@ static void read_part(FIL *f, uint8_t *dst, uint32_t n, uint32_t *done, uint32_t
 
 void loader_run(FIL *f, uint32_t size, const loader_bar_t *bar, const loader_check_t *check)
 {
-    uint8_t *const rom = (uint8_t *) BOARD_ROM_BASE;
-    const uint32_t l0  = ((uint32_t) _loader_start - BOARD_ROM_BASE) & ~511u;
-    uint32_t       l1  = ((uint32_t) _loader_end - BOARD_ROM_BASE + 511u) & ~511u;
-    if (l1 > (uint32_t) _app_max)
-        l1 = (uint32_t) _app_max;
-    const uint32_t a = (size < l0) ? size : l0;
-    const uint32_t b = (size < l1) ? size : l1;
     uint32_t done = 0;
 
-    menu.staged = b - a;
+#ifdef SIM_PERF
+    extern volatile uint32_t trace_mark;
+    trace_mark = 0x80000001u;           // the bench's "load" event: here to the jump (stub.S)
+#endif
+    menu.staged = 0u;
     crc_init();
-    memset(_stage_start + ((b - a) & ~3u), 0, 4u);     // the tail of the last word
-    read_part(f, rom, a, &done, size, bar);
-    read_part(f, (uint8_t *) _stage_start, b - a, &done, size, bar);
-    read_part(f, rom + b, size - b, &done, size, bar);
+    read_part(f, (uint8_t *) _app_base, size, &done, size, bar);
     (void) f_close(f);
     menu.crc = ~crc;
     if (check->on && menu.crc != check->expected) {
         memcpy(check->at, check->msg, check->bytes);
         fail(ERR_CRC, FR_OK);
     }
-    boot_launch(_stage_start, (b - a + 3u) & ~3u, rom + a);
+#ifndef SIMULATION
+    tang_video_blank();                 // the program sets up its picture from black
+#endif
+    boot_launch();
 }

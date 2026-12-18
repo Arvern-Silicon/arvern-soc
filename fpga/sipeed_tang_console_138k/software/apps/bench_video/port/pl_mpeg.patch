@@ -1,0 +1,13 @@
+--- a/pl_mpeg.h
++++ b/pl_mpeg.h
+@@ -2893,7 +2893,9 @@
+ 		) {
+ 			return NULL;
+ 		}
+-		plm_buffer_discard_read_bytes(self->buffer);
++		if (self->buffer->discard_read_bytes) {
++			plm_buffer_discard_read_bytes(self->buffer);
++		}
+ 		
+ 		plm_video_decode_picture(self);
+ 

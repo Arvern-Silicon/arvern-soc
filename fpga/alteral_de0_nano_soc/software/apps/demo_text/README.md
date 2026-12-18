@@ -33,8 +33,8 @@ IBM Plex Sans fonts installed). The arrays are word-aligned, and a mono or big c
 whole number of 32-bit words (4 and 88): with the immediate source (`caps.gpu_imm`) each of
 these glyphs, and the title, goes from ROM straight to the GPU (`blns_gpu_expand_imm`). A
 sans cell (400 bits) starts inside a word, so at run time the sans font is copied into the
-VRAM area of frame 1, which the text scenes do not show; without the immediate source all
-the fonts are.
+VRAM area of frame 1, which the text scenes do not show; without the immediate source, all
+the fonts are copied there.
 
 ## Build and run
 

@@ -35,9 +35,9 @@
  * stack after SIM_REPORT_FRAMES frames; its attract mode makes one pass
  * (shorter moves), then rests on the button ("lvgl_demo: attract done").
  * Other ways to draw (DEFS or SIM_FW_DEFINES; see lv_belenos.h):
- *   LVGL_FLUSH_CPU     a 24-line draw buffer in the SRAM, copied into the
- *                      frame by the CPU (no GPU drawing: the GPU cannot read
- *                      the SRAM)
+ *   LVGL_FLUSH_CPU     a 24-line draw buffer in the SDRAM, copied into the
+ *                      frame by the CPU (no GPU drawing: the GPU reads only
+ *                      the VRAM)
  *   LVGL_FLUSH_DIRECT  DIRECT mode: LVGL renders straight into the displayed
  *                      frame (no draw buffer, no copy; the panel can show an
  *                      area while it is redrawn: animated widgets flicker)
@@ -50,6 +50,11 @@
  *                      after each rendered frame: frame n shows the same scene
  *                      in every build, and a whole panel frame shows it (the
  *                      stimulus saves every panel frame with -D LVGL_LOCKSTEP)
+ *   LVGL_SIM_BENCH     the cache benchmark (../bench_lvgl): LVGL's clock as
+ *                      LVGL_SIM_LOCKSTEP, but the loop waits only for the GPU
+ *                      after a rendered frame (the bench checksums the frame
+ *                      then), no frame report; "lvgl_demo: bench done" after
+ *                      BENCH_FRAMES frames
  *----------------------------------------------------------------------------*/
 #include "lvgl.h"
 #include "lv_belenos.h"
@@ -57,6 +62,9 @@
 
 #ifndef SIM_REPORT_FRAMES
 #define SIM_REPORT_FRAMES 12u
+#endif
+#ifndef BENCH_FRAMES
+#define BENCH_FRAMES      48u
 #endif
 
 /*------------------------------- display ------------------------------------*/
@@ -72,7 +80,20 @@ static uint32_t draw_buf[DRAW_BUF_BYTES / 4u];
 /* Frame statistics, in machine timer ticks */
 static uint32_t frames, frame_t0, frame_flush, frame_px, frame_areas;
 
-#ifdef SIMULATION
+#ifdef SIM_PERF
+/* The bench's performance reporter (perf_marks.v): trace_mark, the frame
+ * count, after the main-loop pass that rendered a frame; trace_wait 1 / 0
+ * around the main loop's wait (board_poll) */
+volatile uint32_t trace_mark;
+volatile uint32_t trace_wait;
+#define PERF_WAIT(v)    (trace_wait = (v))
+#define PERF_FRAME(f0)  do { if (frames != (f0)) trace_mark = frames; } while (0)
+#else
+#define PERF_WAIT(v)    ((void) 0)
+#define PERF_FRAME(f0)  ((void) 0)
+#endif
+
+#if defined(SIMULATION) && !defined(LVGL_SIM_BENCH)
 static uint32_t ticks_us(uint32_t t)
 {
     const uint32_t per_ms = board_ticks_hz() / 1000u;
@@ -98,7 +119,7 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
         return;
     frames++;
     board_leds(frames);
-#ifdef SIMULATION
+#if defined(SIMULATION) && !defined(LVGL_SIM_BENCH)
     board_printf("lvgl_demo: frame %u at %u ms: render %u us, flush %u us, %u px in %u areas\n",
                  (unsigned) frames, (unsigned) board_ms(), (unsigned) ticks_us(board_ticks() - frame_t0),
                  (unsigned) ticks_us(frame_flush), (unsigned) frame_px, (unsigned) frame_areas);
@@ -278,7 +299,7 @@ static void pointer_read(lv_indev_t *indev, lv_indev_data_t *d)
 
 /*------------------------------- simulation aids ----------------------------*/
 
-#if defined(SIMULATION) && defined(LVGL_SIM_LOCKSTEP)
+#if defined(SIMULATION) && (defined(LVGL_SIM_LOCKSTEP) || defined(LVGL_SIM_BENCH))
 #define LOCKSTEP
 static uint32_t lockstep_ms;            /* LVGL's clock (busy_ticks stays 0: CPU 0 %) */
 static uint32_t lockstep_tick(void) { return lockstep_ms; }
@@ -511,11 +532,27 @@ int main(void)
         const uint32_t f0 = frames;
         lv_timer_handler();
         lockstep_ms += LV_DEF_REFR_PERIOD;
+#ifdef LVGL_SIM_BENCH
+        PERF_WAIT(1u);
+        if (frames != f0)
+            (void) blns_gpu_wait(&board_blns);
+        PERF_WAIT(0u);
+        PERF_FRAME(f0);
+        if (frames == BENCH_FRAMES && frames != f0)
+            board_printf("lvgl_demo: bench done, %u frames\n", (unsigned) frames);
+#else
         const uint16_t n0 = blns_frame_num(&board_blns);
+        PERF_WAIT(1u);
         do
             board_poll();
         while (frames != f0 && (uint16_t) (blns_frame_num(&board_blns) - n0) < 3u);
+        PERF_WAIT(0u);
+        PERF_FRAME(f0);
+#endif
         continue;
+#endif
+#ifdef SIM_PERF
+        const uint32_t f1   = frames;
 #endif
         const uint32_t t0   = board_ticks();
         uint32_t       wait = lv_timer_handler();
@@ -523,8 +560,11 @@ int main(void)
         if (wait > 5u)
             wait = 5u;                          /* the gamepad and the HDMI line meanwhile */
         const uint32_t until = board_ms() + wait;
+        PERF_WAIT(1u);
         do
             board_poll();
         while ((int32_t) (board_ms() - until) < 0);
+        PERF_WAIT(0u);
+        PERF_FRAME(f1);
     }
 }

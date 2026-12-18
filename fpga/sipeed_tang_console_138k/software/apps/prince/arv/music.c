@@ -12,7 +12,7 @@
  * The game's music (midi.c's entry points): the MIDI tunes rendered offline
  * through the OPL emulation (MUSnn.ADP, nn the game's sound number: a 16-byte
  * header then IMA ADPCM at the mixer's rate, low nibble first), streamed from
- * the card through a ring in the VRAM that the main loop keeps filled
+ * the card through a ring in the SDRAM that the main loop keeps filled
  * (arv_music_pump, from the input poll); the mixer's callback adds it in.
  * No file: the tune is silent and ends at once.
  *----------------------------------------------------------------------------*/
@@ -20,7 +20,7 @@
 #include "ff.h"
 #include "common.h"
 
-#define MUS_BYTES  VRAM_MUSIC_SIZE
+#define MUS_BYTES  ARV_MUSIC_SIZE
 #define MUS_CHUNK  1024u
 #define MUS_HEADER 16u
 
@@ -28,7 +28,7 @@ int arv_sound_number(const sound_buffer_type *buffer);
 extern short midi_playing;                      /* seg009.c */
 void init_digi(void);
 
-static uint8_t           *ring;
+static uint8_t            ring[MUS_BYTES];
 static volatile uint32_t  m_wr, m_rd;          /* bytes written / nibbles decoded */
 static volatile uint32_t  m_end = ~0u;         /* nibbles in the tune             */
 static FIL                m_file;
@@ -88,7 +88,6 @@ void play_midi_sound(const sound_buffer_type *buffer)
         stop_midi();
         return;
     }
-    ring = arv_vram + VRAM_MUSIC;
     SDL_LockAudio();
     m_wr = 0;
     m_rd = 0;

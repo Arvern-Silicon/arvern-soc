@@ -90,6 +90,10 @@ mega/ram_24x512.v
 -f ../../../../../arvern-ips/ahb_apb_bridge/rtl/verilog/filelist.f
 +incdir+../../../../../arvern-ips/apb_gpio/rtl/verilog/
 -f ../../../../../arvern-ips/apb_gpio/rtl/verilog/filelist.f
++incdir+../../../../../arvern-ips/apb_spi/rtl/verilog/
+-f ../../../../../arvern-ips/apb_spi/rtl/verilog/filelist.f
++incdir+../../../../../arvern-ips/apb_i2c/rtl/verilog/
+-f ../../../../../arvern-ips/apb_i2c/rtl/verilog/filelist.f
 
 //=============================================================================
 // Belenos graphic controller (sibling repository arvern-belenos)

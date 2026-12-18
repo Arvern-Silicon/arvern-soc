@@ -21,7 +21,8 @@
 //     shall be aligned with 8-clock cycle boundary").
 //   - CMD0 (CRC 0x95 required), CMD8 (R7, CRC 0x87 required), CMD55 and
 //     ACMD41 (idle for sd_acmd_busy tries), CMD58 (R3, CCS = 1), CMD17 /
-//     CMD18 (block reads: sd_nac bytes of 0xFF, then 0xFE, 512 bytes, CRC),
+//     CMD18 (block reads: sd_nac bytes of 0xFF, then 0xFE, 512 bytes, their
+//     CRC-16),
 //     CMD12 (one stuff byte with MSB 0, R1, busy), CMD24 / CMD25 (token 0xFE
 //     / 0xFC, data, CRC, data response 0xE5, sd_busy busy bytes; 0xFD stops
 //     a multi-block write, busy starting one byte later), any other command
@@ -104,12 +105,21 @@ endtask
 
 task sd_block;
    input integer blk;
-   integer i;
+   integer i, k;
+   reg [7:0]  b;
+   reg [15:0] crc;                            // CRC-16-CCITT, x^16 + x^12 + x^5 + 1, from 0
    begin
       sd_fill(sd_nac);
       sd_put(8'hFE);
-      for (i = 0; i < 512; i = i + 1) sd_put(sd_mem[(blk % SD_BLKS) * 512 + i]);
-      sd_put(8'h00); sd_put(8'h00);           // CRC16 (CRC-off mode: not checked)
+      crc = 16'h0000;
+      for (i = 0; i < 512; i = i + 1)
+        begin
+           b = sd_mem[(blk % SD_BLKS) * 512 + i];
+           for (k = 7; k >= 0; k = k - 1)
+             crc = {crc[14:0], 1'b0} ^ ((crc[15] ^ b[k]) ? 16'h1021 : 16'h0000);
+           sd_put(b);
+        end
+      sd_put(crc[15:8]); sd_put(crc[7:0]);
    end
 endtask
 

@@ -25,7 +25,8 @@
 // others are non-zero, for the refinement scans) for every block until
 // its last scan. When they do not fit, the chroma goes to luma's reduction,
 // then both to a further one; a component kept at 1 x 1 stores its DC term
-// alone, its AC scans skipped. When even that does not fit, the picture is
+// alone, its AC scans skipped (at 1/8 the chroma too goes to luma's
+// reduction: only the DC scans are decoded). When even that does not fit, the picture is
 // drawn at 1/8 from its first scan (every component's DC, interleaved),
 // the later scans ignored: the DC's refinement bits are lost. A picture
 // reduced below its fit this way grows back to it smoothly.
@@ -815,7 +816,6 @@ static void prog_output(uint8_t *rgb)
             for (unsigned by = 0; by < c->v; by++)
                 for (unsigned bx = 0; bx < c->bw; bx++) {
                     const int16_t *co = pcoef(c, bx, my * c->v + by);
-                    memset(blk, 0, sizeof(blk));
                     for (unsigned y = 0; y < k; y++)
                         for (unsigned x = 0; x < k; x++)
                             blk[8u * y + x] = co[y * k + x] * q[8u * y + x];
@@ -959,7 +959,7 @@ int jpeg_decode(img_info_t *info)
             if (J->progressive) {                           // coefficients: reduce until they fit
                 for (;;) {
                     J->k = 8u / J->scale;
-                    J->flat = 0;
+                    J->flat = (J->scale == 8u);             // at 1/8 every component DC-only: no AC scan decoded
                     comp_sizes();
                     if (prog_fits()) break;
                     J->flat = 1;

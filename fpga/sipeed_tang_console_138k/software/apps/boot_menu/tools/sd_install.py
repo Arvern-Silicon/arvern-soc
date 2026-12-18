@@ -4,26 +4,29 @@
     sd_install.py APP.elf CARD [--name NAME] [--in FOLDER] [--title TITLE] [--desc TEXT]
                                [--image PICTURE] [--add FILE]...
     sd_install.py --bin APP.elf OUT.bin
+    sd_install.py --menu boot_menu.bin CARD
 
-The first form writes CARD/APPS/NAME/APP.BIN, the app's program memory image
-from 0x20000000 (what the J-Link would load), CARD/APPS/NAME/APP.CRC (its
+The first form writes CARD/APPS/NAME/APP.BIN, the app's SDRAM image from
+0x40000000 (where the menu loads it and starts it), CARD/APPS/NAME/APP.CRC (its
 CRC-32, that of zlib, as eight hex digits: the menu checks the image against
 it while loading) and CARD/APPS/NAME/APP.TXT (a
 title line and a description line) when a title or a description is given or
 there is no APP.TXT yet; --image writes CARD/APPS/NAME/APP.IMG, the menu's
 preview of the app, from a picture (PNG, JPEG, ...: needs Pillow); --add
 copies other files the app reads into the same folder (8.3 names, upper
-case). CARD is the card's mount point (e.g. /Volumes/DISK_ARVERN).
+case). CARD is the card's mount point (e.g. /Volumes/<CARD>).
 NAME defaults to the ELF's name, upper case, cut to 8 characters (FAT 8.3).
 --in puts the app in a folder of programs, CARD/APPS/FOLDER/NAME/ (one
 level only), which the menu lists after the programs and opens like one;
 the folder gets an APP.TXT (its name as the title) when it has none yet, to
 be edited like an app's.
-The second form only writes the image.
+The second form only writes the image. The third puts the boot menu on the
+card, CARD/MENU.BIN, which the boot loader reads (boot_menu.bin, the
+hardware build's image: make in ../; its header and CRC-32 are checked).
 
-The ELF must be the hardware build (APP.elf, not APP_sim.elf). An image must
-end below the boot menu's launch routine, in the last 256 bytes of the
-program memory. Pure Python, no host tool needed (Pillow for --image).
+The ELF must be the hardware build (APP.elf, not APP_sim.elf), linked for
+the SDRAM (the apps' link.ld). An image is at most 16 MB (the menu's
+_app_max). Pure Python, no host tool needed (Pillow for --image).
 
 APP.IMG: a header of 12 bytes, "AIMG", width and height (16 bits each,
 little-endian, at most 128 x 96), the number of colours N (one byte, 1 to
@@ -32,8 +35,8 @@ width x height pixels of one byte, row by row from the top, each a colour
 number below N."""
 import argparse, os, re, shutil, struct, sys, zlib
 
-ROM_BASE = 0x20000000
-APP_MAX  = 0x28000 - 256            # the launch routine sits above
+ROM_BASE = 0x40000000                # the SDRAM: the menu loads the image there
+APP_MAX  = 16 * 1024 * 1024         # the menu's _app_max (link.ld)
 IMG_W, IMG_H, IMG_COLOURS = 128, 96, 112
 
 
@@ -56,9 +59,25 @@ def rom_image(path):
             img.extend(bytes(off + p_filesz - len(img)))
         img[off:off + p_filesz] = data[p_offset:p_offset + p_filesz]
     if not img:
-        sys.exit("%s: no program memory contents" % path)
+        sys.exit("%s: no SDRAM contents (is the ELF linked for the SDRAM?)" % path)
     img.extend(bytes(-len(img) % 4))
     return bytes(img)
+
+
+def menu_install(path, card):
+    """The menu image (tools/menu_image.py) as CARD/MENU.BIN, once checked."""
+    img = open(path, "rb").read()
+    if os.path.basename(path).endswith("_sim.bin"):
+        sys.exit("%s is the simulation build: use boot_menu.bin" % path)
+    if len(img) < 16:
+        sys.exit("%s: not a menu image" % path)
+    magic, size, crc, _ = struct.unpack_from("<4I", img, 0)
+    if magic != 0x554E4D41 or size != len(img) or zlib.crc32(img[16:]) != crc:
+        sys.exit("%s: not a menu image (header or CRC-32)" % path)
+    if not os.path.isdir(card):
+        sys.exit("%s: no such directory (is the card mounted?)" % card)
+    open(os.path.join(card, "MENU.BIN"), "wb").write(img)
+    print("%s -> %s (%d bytes)" % (path, os.path.join(card, "MENU.BIN"), size))
 
 
 def preview(path):
@@ -82,6 +101,7 @@ def preview(path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--bin", action="store_true", help="only write the image to the second argument")
+    ap.add_argument("--menu", action="store_true", help="the first argument is the boot menu's image: CARD/MENU.BIN")
     ap.add_argument("elf")
     ap.add_argument("dest", help="card mount point (or output file with --bin)")
     ap.add_argument("--name", help="folder name under /APPS (8.3, upper case)")
@@ -93,6 +113,9 @@ def main():
                     help="another file for the app's folder (repeatable)")
     a = ap.parse_args()
 
+    if a.menu:
+        menu_install(a.elf, a.dest)
+        return
     if os.path.basename(a.elf).endswith("_sim.elf"):
         sys.exit("%s is the simulation build: use the hardware ELF" % a.elf)
     img = rom_image(a.elf)

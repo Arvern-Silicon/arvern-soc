@@ -1,0 +1,7 @@
+# perf: boot_menu
+# trace_wait: yes
+kind,mark,cycles,busy,end_cycle
+first,1,664216,376105,664216
+frame,2,555342,3507,1219558
+event,1,5205997,5205997,18348121
+event,2,5255149,5255149,18348124

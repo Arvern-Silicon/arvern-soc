@@ -11,8 +11,9 @@
  * The main loop (arv_audio_pump, from SDL_GetTicks) keeps the buffers filled:
  * a 4 KB ADPCM ring for the music (at the end of a song it reads on from the
  * start and marks the loop point) and a 1 KB buffer per effect channel; the
- * buffers are in VRAM (platform.c). The I2S TX_LOW interrupt (PLIC source
- * BOARD_PLIC_SRC_I2S) makes one stereo sample per free FIFO word: the music
+ * buffers are in the SDRAM (platform.c). The I2S TX_LOW interrupt (PLIC source
+ * BOARD_PLIC_SRC_I2S) makes one stereo sample per two free FIFO words (each
+ * sample sent twice): the music
  * decoded, plus each playing channel stepped from 7042 Hz to the output rate
  * and weighted by its left and right attenuation. Effect channels: 0 the
  * player's weapons and 1 the bosses' (as wolfdigimap places them), 2 and 3
@@ -40,7 +41,7 @@
 #define SFX_STEP     ((uint32_t) (((uint64_t) SFX_RATE << 16) / FS_OUT))    /* Q16 source steps per output sample */
 #define SFX_SOUNDS   87u
 
-uint8_t *arv_audio_buffers (void);          /* platform.c: MUS_BYTES + SFX_CH * SFX_BYTES of VRAM */
+uint8_t *arv_audio_buffers (void);          /* platform.c: MUS_BYTES + SFX_CH * SFX_BYTES */
 
 static apb_i2s_t  i2s;
 static plic_t     plic;

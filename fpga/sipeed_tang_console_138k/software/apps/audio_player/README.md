@@ -6,7 +6,7 @@ or a Digilent Pmod I2S2 (PMOD1), as the boot menu set it (from reset: HDMI in
 the HDMI build, the Pmod in the panel build), with a live spectrum of the
 music on the screen. The cross-toolchain and ISA are read from the
 RTL-generated `march_config.sh`, so the build always matches the core you
-synthesized.
+synthesised.
 
 ## Using it
 
@@ -16,7 +16,8 @@ synthesized.
 2. For the Pmod output, plug the Pmod I2S2 into **PMOD1** (J7, the socket
    between the mode button SW2 and the HDMI end) and listen on its line out
    (green 3.5 mm jack).
-3. Load the bitstream or the ELF (below). Playback starts on its own.
+3. Start it from the boot menu, or load the ELF over the debugger (below). Playback
+   starts on its own.
 
 | Gamepad | Keyboard | Board | Action |
 |---|---|---|---|
@@ -42,9 +43,9 @@ The volume starts at the boot menu's (`/APPS/LAST.TXT`), else at 8.
 | QOA ("Quite OK Audio"), 3.2 bits | `.QOA` | 2.1 MB | the format's reference converter, `qoaconv in.wav OUT.QOA` |
 | FLAC, lossless, 8 to 24 bits | `.FLA` (8.3 name) | about 6 MB (depends on the music) | any FLAC encoder, e.g. `flac -o OUT.FLA in.wav`; blocks of up to 4608 samples |
 | MP3 (MPEG-1 Layer III), 32 to 320 kbit/s | `.MP3` | about 1 MB at 128 kbit/s | any MP3 encoder (e.g. LAME); 32, 44.1 or 48 kHz (not the MPEG-2 rates) |
-| ProTracker module, 4 to 8 channels | `.MOD` | the module: often 20 to 250 KB for a whole song | a tracker (ProTracker, OpenMPT, MilkyTracker, ...); up to about 240 KB |
-| Scream Tracker 3 module, up to 16 channels | `.S3M` | the module: often 50 to 600 KB | Scream Tracker 3, OpenMPT, Schism Tracker, ...; up to about 240 KB, samples played at 8 bits |
-| FastTracker 2 module, up to 32 channels | `.XM` | the module: often 20 KB (chiptunes) to 3 MB | FastTracker 2, MilkyTracker, OpenMPT, ...; up to about 240 KB, samples played at 8 bits |
+| ProTracker module, 4 to 8 channels | `.MOD` | the module: often 20 to 250 KB for a whole song | a tracker (ProTracker, OpenMPT, MilkyTracker, ...); up to about 8 MB |
+| Scream Tracker 3 module, up to 16 channels | `.S3M` | the module: often 50 to 600 KB | Scream Tracker 3, OpenMPT, Schism Tracker, ...; up to about 8 MB, samples played at 8 bits |
+| FastTracker 2 module, up to 32 channels | `.XM` | the module: often 20 KB (chiptunes) to 3 MB | FastTracker 2, MilkyTracker, OpenMPT, ...; up to about 8 MB, samples played at 8 bits |
 
 FLAC is the original, bit for bit, at about 60 % of the size; QOA sounds
 close to it at a fifth; MP3 at 128 kbit/s takes a tenth; IMA ADPCM, at a
@@ -64,7 +65,7 @@ shown in place of the bars.
 
 **LEDs.** LED register bit 0 (a SoM LED) toggles every quarter second of
 playback; bit 1 (the other LED) is lit on the speaker output. On an error (no
-card, no `/MEDIA/MUSIC` folder, no WAV file) the two LEDs blink in turn and
+card, no `/MEDIA/MUSIC` folder, no playable file) the two LEDs blink in turn and
 the player retries every 2 s, so a card can be inserted later. Bits [7:4]
 hold the track number, bit 3 is set when the ring ran dry during the track,
 bits [2:1] are the output (0 HDMI, 1 speaker, 2 Pmod); they have no LED, the board-level testbench
@@ -75,7 +76,7 @@ follows them.
 - **File system.** FatFs on the microSD slot ([`../../lib/fatfs`](../../lib/fatfs)):
   the disk layer drives the `apb_spi` controller and its SD-card layer at
   16.9 MHz (hclk / 2).
-- **Clocks.** The I2S master runs at a fixed 44.08 kHz (MCLK / LRCK ratio
+- **Clocks.** The I2S controller runs at a fixed 44.08 kHz (MCLK / LRCK ratio
   384; the Pmod's D/A needs MCLK, 16.9 MHz). Every file plays at its own
   rate through a resampler: a Q16 phase step (file rate / 44.08 kHz) and
   linear interpolation between neighbouring frames. A rate within 0.1 % of
@@ -147,7 +148,7 @@ drawing: read twice over a J-Link, they give the share of each.
   length), the bit reservoir, scale factors, the Huffman-coded spectrum
   (a 32-bit bit cache, the decoding trees of [`mp3_tab.h`](mp3_tab.h)),
   requantisation, mid/side and intensity stereo (intensity stereo and
-  mixed blocks are implemented, but no test file uses them yet), short-block reordering,
+  mixed blocks are implemented, but no test file uses them), short-block reordering,
   alias reduction, the IMDCT (an 18-point DCT-IV by two 9-point DCT-IIIs;
   silent subbands only overlap), and the polyphase synthesis (a generated
   32-point DCT, [`mp3_dct32.h`](mp3_dct32.h), and the 512-tap window, each
@@ -160,9 +161,9 @@ drawing: read twice over a J-Link, they give the share of each.
   frame at 128 kbit/s on spike (430 at 192); on the board about 67 % of
   the CPU at 44.1 kHz.
 - **Modules** ([`trk.c`](trk.c)). A module is loaded whole, patterns and
-  samples each where there is room: the FLAC decoder's buffers, the program
-  memory after the program image, the VRAM's second frame (about 240 KB in
-  all; a larger module is skipped). Its sequencer ends the song where it
+  samples each where there is room: the FLAC decoder's buffers, then an
+  8 MB area of the SDRAM after `.bss` ([`link.ld`](link.ld); a larger
+  module is skipped). Its sequencer ends the song where it
   would come back to a row it played; a dry run at load gives its length.
   The voices are mixed at 44.1 kHz with linear interpolation. A voice has a
   volume and one of 17 pannings; for each block of frames the voices at the
@@ -171,7 +172,7 @@ drawing: read twice over a J-Link, they give the share of each.
   frame, the same results as the C mixer), and the group sums are panned
   once a frame (a ninth panning takes the C mixer with its own two gains).
   - **ProTracker** ([`mod.c`](mod.c)): 31 samples; 4 channels, or 6 or 8,
-    "xxCH". The ProTracker effects (arpeggio, slides, tone portamento,
+    "xxCH". It plays the ProTracker effects (arpeggio, slides, tone portamento,
     vibrato, tremolo, sample offset, volume slides, position jump, pattern
     break, pattern loop and delay, retrigger, note cut and delay, finetune,
     panning, speed and tempo). The channels are panned left, right, right,
@@ -179,7 +180,7 @@ drawing: read twice over a J-Link, they give the share of each.
     channels.
   - **Scream Tracker 3** ([`s3m.c`](s3m.c)): up to 16 sample channels
     (AdLib channels are ignored), 8- or 16-bit samples, signed or unsigned,
-    kept at 8 bits. The ST3 commands A to X but panbrello (speed, order
+    kept at 8 bits. It plays the ST3 commands A to X except panbrello (speed, order
     jump, pattern break, volume slides and fine slides, portamentos fine and
     extra fine, tone portamento, vibrato and fine vibrato, tremor, arpeggio,
     sample offset, retrigger with volume change, tremolo, the S commands,
@@ -191,21 +192,21 @@ drawing: read twice over a J-Link, they give the share of each.
     of up to 16 samples, 8- or 16-bit delta-coded samples kept at 8 bits,
     forward and ping-pong loops (unrolled at load), linear or Amiga
     frequencies. Instruments: a sample per note, volume and panning
-    envelopes with sustain and loop, fadeout, auto-vibrato. The effects 0-F
+    envelopes with sustain and loop, fadeout, auto-vibrato. It plays the effects 0-F
     (8xx full-range panning), G H K L P R T X1 X2, and the volume column
     (volume, slides, fine slides, vibrato, panning, panning slides, tone
     portamento), each effect with its own parameter memory. About 179
     instructions a frame for a 10-channel chiptune.
 - **Interrupt.** The I2S `TX_LOW` interrupt (PLIC source 17, transmit FIFO
-  at or below 4 of its 16 words: 12 frames an interrupt) refills the FIFO from a ring of 8192
-  source frames (32 KB), about 0.19 s at 44.1 kHz. A FIFO lasts only
+  at or below 4 of its 16 words: 12 frames an interrupt) refills the FIFO from a ring of 32768
+  source frames (128 KB), about 0.74 s at 44.1 kHz. A FIFO lasts only
   0.37 ms, less than one card read, so the main loop never feeds it
-  directly: it reads the file into the ring in 4 KB, sector-aligned pieces
+  directly: it reads the file into the ring in 16 KB, sector-aligned pieces
   and polls the key. An empty ring sends silence (and is counted).
 - **Spectrum** ([`spectrum.c`](spectrum.c)). The interrupt keeps the last
   1024 output samples (left + right halved, before the volume); 30 times a
-  second the main loop takes the last 512 through a Hann window. The input
-  being real, the 512 samples go through a 256-point complex FFT (even
+  second the main loop takes the last 512 through a Hann window. As the input
+  is real, the 512 samples go through a 256-point complex FFT (even
   samples real, odd ones imaginary) and the 512-point spectrum's bins are
   unpacked from it: half the work of a 512-point FFT, the same result. The
   FFT is radix 2 in Q15, each stage rounded and halved so nothing overflows
@@ -213,7 +214,7 @@ drawing: read twice over a J-Link, they give the share of each.
   [`spectrum_fft.S`](spectrum_fft.S), each stage its own loop so that its
   offsets are in the instructions (37 instructions a butterfly, the same
   results as the C version). Each log-spaced band then takes its loudest
-  bin, a band narrower than a bin the power interpolated at its edge, as a
+  bin (for a band narrower than a bin, the power interpolated at its edge), as a
   level over 66 dB from an integer log2. About 63,000 instructions a
   spectrum.
 - **Drawing** ([`screen.c`](screen.c), on [`demo_kit`](../../lib/demo_kit)).
@@ -226,7 +227,7 @@ drawing: read twice over a J-Link, they give the share of each.
 - **CPU load.** The share of time spent in the interrupt, in converting the
   samples and in the spectrum and drawing, over the last second (card reads
   and refresh waits not counted).
-- **Output switch.** With the I2S interrupt masked and the master stopped,
+- **Output switch.** With the I2S interrupt masked and the controller stopped,
   the board I/O `AUDIO_OUT` register moves the stream (`lks_audio_output`):
   the other outputs fall idle, the amplifier is on only for the speaker and
   the PMOD1 pins carry the Pmod I2S2 only while it is the output.
@@ -256,8 +257,11 @@ make run              # = run-jtag: JTAG/FT232H  (DTM_TYPE=0, the default)
 ```
 
 The other transports and the debug targets are those of
-[`../demo_leds/README.md`](../demo_leds/README.md). To boot the player from
-the bitstream instead: `../../../synthesis/gowin/0_create_bitstream.sh audio_player`.
+[`../demo_leds/README.md`](../demo_leds/README.md). The player is linked for the
+SDRAM (`link.ld`): `make run` loads it there and starts it at its entry point. For the
+[boot menu](../boot_menu/README.md), put it on the microSD card with
+[`../boot_menu/tools/sd_install.py`](../boot_menu/tools/sd_install.py)
+(`sd_install.py audio_player.elf /Volumes/<CARD> --name PLAYER --title "Audio player"`).
 
 ## Simulation
 

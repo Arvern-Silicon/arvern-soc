@@ -1,0 +1,42 @@
+//----------------------------------------------------------------------------
+// HDMI build: block RAM sites of the program memory (16 BSRAMs) and the
+// I-cache data and tag RAMs (18), the ends of the fetch path. Program memory
+// along the top edge beside the fetch logic, I-cache RAMs in the left centre;
+// the placer arranges everything else around them. scripts/synthesis.tcl
+// appends the lines whose instance is in the synthesized netlist
+// (gen_regions.py --loc); GOWIN_RAM_LOC=0 builds without them.
+//----------------------------------------------------------------------------
+INS_LOC "ahb_bus_system_inst/pmem_inst0/g_bank[0].u_pmem/mem_0_mem_0_0_0_s" BSRAM_R10[21];
+INS_LOC "ahb_bus_system_inst/pmem_inst0/g_bank[0].u_pmem/mem_1_mem_1_0_0_s" BSRAM_R10[17][B];
+INS_LOC "ahb_bus_system_inst/pmem_inst0/g_bank[0].u_pmem/mem_2_mem_2_0_0_s" BSRAM_R10[15][B];
+INS_LOC "ahb_bus_system_inst/pmem_inst0/g_bank[0].u_pmem/mem_3_mem_3_0_0_s" BSRAM_R10[19][A];
+INS_LOC "ahb_bus_system_inst/pmem_inst0/g_bank[1].u_pmem/mem_0_mem_0_0_0_s" BSRAM_R10[22][A];
+INS_LOC "ahb_bus_system_inst/pmem_inst0/g_bank[1].u_pmem/mem_1_mem_1_0_0_s" BSRAM_R10[18];
+INS_LOC "ahb_bus_system_inst/pmem_inst0/g_bank[1].u_pmem/mem_2_mem_2_0_0_s" BSRAM_R10[16];
+INS_LOC "ahb_bus_system_inst/pmem_inst0/g_bank[1].u_pmem/mem_3_mem_3_0_0_s" BSRAM_R10[19][B];
+INS_LOC "ahb_bus_system_inst/pmem_inst0/g_bank[2].u_pmem/mem_0_mem_0_0_0_s" BSRAM_R10[23];
+INS_LOC "ahb_bus_system_inst/pmem_inst0/g_bank[2].u_pmem/mem_1_mem_1_0_0_s" BSRAM_R10[24][B];
+INS_LOC "ahb_bus_system_inst/pmem_inst0/g_bank[2].u_pmem/mem_2_mem_2_0_0_s" BSRAM_R10[17][A];
+INS_LOC "ahb_bus_system_inst/pmem_inst0/g_bank[2].u_pmem/mem_3_mem_3_0_0_s" BSRAM_R10[20][A];
+INS_LOC "ahb_bus_system_inst/pmem_inst0/g_bank[3].u_pmem/mem_0_mem_0_0_0_s" BSRAM_R10[22][B];
+INS_LOC "ahb_bus_system_inst/pmem_inst0/g_bank[3].u_pmem/mem_1_mem_1_0_0_s" BSRAM_R10[24][A];
+INS_LOC "ahb_bus_system_inst/pmem_inst0/g_bank[3].u_pmem/mem_2_mem_2_0_0_s" BSRAM_R10[15][A];
+INS_LOC "ahb_bus_system_inst/pmem_inst0/g_bank[3].u_pmem/mem_3_mem_3_0_0_s" BSRAM_R10[20][B];
+INS_LOC "ahb_bus_system_inst/sdram_mem_inst/g_cache.u_icram/g_way[0].data_mem0_g_way[0].data_mem0_0_0_s" BSRAM_R64[18][B];
+INS_LOC "ahb_bus_system_inst/sdram_mem_inst/g_cache.u_icram/g_way[0].data_mem0_g_way[0].data_mem0_0_1_s" BSRAM_R46[19][A];
+INS_LOC "ahb_bus_system_inst/sdram_mem_inst/g_cache.u_icram/g_way[0].data_mem1_g_way[0].data_mem1_0_0_s" BSRAM_R64[17];
+INS_LOC "ahb_bus_system_inst/sdram_mem_inst/g_cache.u_icram/g_way[0].data_mem1_g_way[0].data_mem1_0_1_s" BSRAM_R64[14][B];
+INS_LOC "ahb_bus_system_inst/sdram_mem_inst/g_cache.u_icram/g_way[0].data_mem2_g_way[0].data_mem2_0_0_s" BSRAM_R64[13];
+INS_LOC "ahb_bus_system_inst/sdram_mem_inst/g_cache.u_icram/g_way[0].data_mem2_g_way[0].data_mem2_0_1_s" BSRAM_R64[19][B];
+INS_LOC "ahb_bus_system_inst/sdram_mem_inst/g_cache.u_icram/g_way[0].data_mem3_g_way[0].data_mem3_0_0_s" BSRAM_R46[16][B];
+INS_LOC "ahb_bus_system_inst/sdram_mem_inst/g_cache.u_icram/g_way[0].data_mem3_g_way[0].data_mem3_0_1_s" BSRAM_R46[18][A];
+INS_LOC "ahb_bus_system_inst/sdram_mem_inst/g_cache.u_icram/g_way[0].tag_mem_g_way[0].tag_mem_0_0_s" BSRAM_R64[16][B];
+INS_LOC "ahb_bus_system_inst/sdram_mem_inst/g_cache.u_icram/g_way[1].data_mem0_g_way[1].data_mem0_0_0_s" BSRAM_R64[19][A];
+INS_LOC "ahb_bus_system_inst/sdram_mem_inst/g_cache.u_icram/g_way[1].data_mem0_g_way[1].data_mem0_0_1_s" BSRAM_R46[18][B];
+INS_LOC "ahb_bus_system_inst/sdram_mem_inst/g_cache.u_icram/g_way[1].data_mem1_g_way[1].data_mem1_0_0_s" BSRAM_R64[18][A];
+INS_LOC "ahb_bus_system_inst/sdram_mem_inst/g_cache.u_icram/g_way[1].data_mem1_g_way[1].data_mem1_0_1_s" BSRAM_R64[15];
+INS_LOC "ahb_bus_system_inst/sdram_mem_inst/g_cache.u_icram/g_way[1].data_mem2_g_way[1].data_mem2_0_0_s" BSRAM_R64[14][A];
+INS_LOC "ahb_bus_system_inst/sdram_mem_inst/g_cache.u_icram/g_way[1].data_mem2_g_way[1].data_mem2_0_1_s" BSRAM_R64[20];
+INS_LOC "ahb_bus_system_inst/sdram_mem_inst/g_cache.u_icram/g_way[1].data_mem3_g_way[1].data_mem3_0_0_s" BSRAM_R46[16][A];
+INS_LOC "ahb_bus_system_inst/sdram_mem_inst/g_cache.u_icram/g_way[1].data_mem3_g_way[1].data_mem3_0_1_s" BSRAM_R46[17];
+INS_LOC "ahb_bus_system_inst/sdram_mem_inst/g_cache.u_icram/g_way[1].tag_mem_g_way[1].tag_mem_0_0_s" BSRAM_R64[16][A];

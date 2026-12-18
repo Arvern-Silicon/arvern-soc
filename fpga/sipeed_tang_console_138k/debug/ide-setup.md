@@ -1,10 +1,9 @@
 # IDE remote-debug setup (`:3333`)
 
-Both a running OpenOCD (`arvern-ft232h-gdb.cfg`) and `arvern-gdbserver`
-(`run-gdbserver.sh`) expose a GDB stub on `localhost:3333` over the board's default
-JTAG build (`DTM_TYPE = 0`; for the other transports see [`README.md`](README.md)). Start
-one of those, then point your IDE's *remote GDB* at that port. Use the RISC-V bare-metal GDB
-(`riscv-none-elf-gdb`); build the ELF with `-Og`/`-O0` for a clean source view
+OpenOCD (`arvern-ft232h-gdb.cfg`) and `arvern-gdbserver` (`run-gdbserver.sh`) both
+provide a GDB server on `localhost:3333` for the board's default JTAG build (`DTM_TYPE = 0`; for the other transports see [`README.md`](README.md)). Start
+one of those, then point the IDE's remote-GDB configuration at that port. Use the RISC-V bare-metal GDB
+(`riscv-none-elf-gdb`); build the ELF with `-Og` or `-O0` so that stepping follows the source
 (`make TC_OPT=-Og` in `../software/apps/demo_leds`).
 
 ## VSCode
@@ -46,15 +45,23 @@ one of those, then point your IDE's *remote GDB* at that port. Use the RISC-V ba
 | Field | Value |
 |---|---|
 | **'target remote' args** | `localhost:3333` |
-| **GDB** | `riscv-none-elf-gdb` (or *Bundled* if it's a RISC-V build) |
+| **GDB** | `riscv-none-elf-gdb` (or *Bundled*, if the bundled GDB supports RISC-V) |
 | **Symbol file** | `…/software/apps/demo_leds/demo_leds.elf` |
-| **Download** | *Never* — the firmware is loaded by `monitor`/`load` below |
 
-Then add `monitor reset halt` and `load` to *Advanced GDB Server Options* (or a project
-`.gdbinit`) so they run on connect. Do **not** source [`arvern.gdbinit`](arvern.gdbinit)
-from CLion: it opens its own connection to `:3333`. It is meant for command-line GDB
-(`riscv-none-elf-gdb -x arvern.gdbinit …/demo_leds.elf`); its `reload` helper does
-`monitor reset halt` + `load`.
+Then make `monitor reset halt` and `load` run on connect with a project `.gdbinit`
+(GDB loads it only from a directory on its `auto-load safe-path`). GDB reads the file
+before CLion connects, so the commands go in a hook on `target remote`:
+
+```
+define target hookpost-remote
+  monitor reset halt
+  load
+end
+```
+
+Do **not** source [`arvern.gdbinit`](arvern.gdbinit)
+from CLion: it opens its own connection to `:3333`. It is for command-line GDB
+(`riscv-none-elf-gdb -x arvern.gdbinit …/demo_leds.elf`).
 
 > **The reset command must be `monitor reset halt`, never a bare `monitor reset`.**
 > OpenOCD's no-argument `reset` means **`reset run`**, so the hart restarts and *runs*;
@@ -67,31 +74,28 @@ from CLion: it opens its own connection to `:3333`. It is meant for command-line
 >
 > CLion emits this reset itself, from **Settings ▸ Build, Execution, Deployment ▸ Debug
 > Profiles ▸ Device Settings ▸ "Reset device commands"** (with *reset after upload*).
-> It ships as `monitor reset`, and there is **no common convention** for what a bare
-> `reset` means — servers are split down the middle:
+> Its default is `monitor reset`, and GDB servers disagree on what a bare `reset`
+> does:
 >
 > | GDB server | bare `monitor reset` |
 > |---|---|
-> | [`arvern-gdbserver`](https://github.com/Arvern-Silicon/arvern-tools) | **halts** — every variant, deliberately (`gdbserver.py`: *"ALL reset variants leave the hart halted at the reset vector"*) |
+> | [`arvern-gdbserver`](https://github.com/Arvern-Silicon/arvern-tools) | **halts** (every reset variant does) |
 > | SEGGER J-Link GDB Server | **halts** — *"Resets and halts the target CPU"*; you resume with `monitor go` |
 > | OpenOCD | **runs** — no-argument `reset` is `reset run` |
-> | pyOCD | **runs** — `reset` needs `-h`/`--halt` to stop the core |
 >
-> So for this board **set it to `monitor reset halt`**: unambiguous for OpenOCD and
-> accepted by `arvern-gdbserver`, which takes `reset halt` explicitly. Against a J-Link
-> the bare `monitor reset` already halts. This setting is IDE-wide, so it is not a value
-> to set once and forget across boards.
+> So **set it to `monitor reset halt`**, which OpenOCD and `arvern-gdbserver` both
+> accept. The setting is IDE-wide: check it again when you switch to another board or
+> server.
 >
 > Keep *reset after upload* enabled: resuming after an upload would run with a PC
 > pointing into code that was just overwritten.
 >
-> On the wire the two are distinguishable in an OpenOCD `-d3` log:
-> `qRcmd,7265736574` = `reset`, `qRcmd,72657365742068616c74` = `reset halt`.
+> To see which form the IDE sends, read an OpenOCD `-d3` log: `qRcmd,7265736574` is
+> `reset`, `qRcmd,72657365742068616c74` is `reset halt`.
 >
-> Debug Profiles is an IDE-level setting shared across projects. If the reset command is
-> ever not editable, this in the cfg *after* `init` — OpenOCD does not register `reset`
-> until then — makes the no-argument form halt while leaving explicit `reset run` /
-> `reset halt` untouched:
+> If the reset command cannot be edited, adding this to the cfg *after* `init` (OpenOCD
+> does not register `reset` until then) makes the no-argument form halt while leaving
+> explicit `reset run` / `reset halt` untouched:
 >
 > ```tcl
 > rename reset ocd_reset_orig
@@ -100,19 +104,18 @@ from CLion: it opens its own connection to `:3333`. It is meant for command-line
 > }
 > ```
 >
-> This is a debugger-side convention mismatch, not a core or OpenOCD defect — prefer
-> fixing the IDE's reset command over redefining a standard OpenOCD command.
+> Prefer fixing the IDE's reset command to redefining a standard OpenOCD command.
 
 > Attaching does **not** reset the hart (the `gdb-attach` event only halts it), so GDB
 > stops wherever the program happens to be. A breakpoint *behind* that PC will never be
 > hit — `break main` on an already-running `demo_leds` looks like a hang, because the demo
 > spins inside `main` and never re-enters it. `monitor reset halt` before setting
-> breakpoints avoids this; it is the reason the connect commands above exist.
+> breakpoints avoids this, which is why the connect commands above start with it.
 
-> If CLion/VSCode can't find `riscv-none-elf-gdb` (common on macOS when launched
+> If CLion/VSCode cannot find `riscv-none-elf-gdb` (common on macOS when launched
 > from the Dock), give the absolute path to it or start the IDE from a terminal
 > that has the toolchain `bin/` on `PATH`.
 
-See [`arvern-tools/doc/tools/gdbserver.md`](https://github.com/Arvern-Silicon/arvern-tools/blob/main/doc/tools/gdbserver.md)
-(sibling checkout: [`../../../../arvern-tools/doc/tools/gdbserver.md`](../../../../arvern-tools/doc/tools/gdbserver.md))
+See [`arvern-tools/doc/tools/gdbserver.md`](https://arvern-silicon.com/docs/tools/gdbserver/)
+(sibling checkout: [`../../../../arvern-tools/doc/tools/gdbserver.md`](https://arvern-silicon.com/docs/tools/gdbserver/))
 for the server side (monitor commands, CSR/`priv` registers, reset semantics).

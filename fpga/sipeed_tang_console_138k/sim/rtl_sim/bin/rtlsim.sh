@@ -14,6 +14,37 @@
 ###############################################################################
 #                            Parameter Check                                  #
 ###############################################################################
+#----------------------------------------------------------------------------
+# Memory guard: the simulator is killed above ARV_SIM_MEM_MB of resident memory
+# (default 4096). A zero-delay loop in the design makes the simulator's event
+# queue grow without bound; this turns it into a failing test instead of an
+# exhausted machine. Ctrl-C still stops the simulation.
+#----------------------------------------------------------------------------
+arv_sim_guard() {
+    local lim_mb=${ARV_SIM_MEM_MB:-4096}
+    "$@" &
+    local pid=$!
+    ( peak=0
+      while kill -0 $pid 2>/dev/null; do
+          rss=$(ps -o rss= -p $pid 2>/dev/null | tr -d ' ')
+          if [ -n "$rss" ] && [ "$rss" -gt "$peak" ]; then peak=$rss; fi
+          if [ -n "$rss" ] && [ "$rss" -gt $(( lim_mb * 1024 )) ]; then
+              kill -9 $pid 2>/dev/null
+              echo "ERROR: simulation killed by the memory guard: $(( rss / 1024 )) MB resident (limit ${lim_mb} MB, ARV_SIM_MEM_MB)"
+              exit 0
+          fi
+          sleep 1
+      done
+      echo "SIM_PEAK_RSS: $(( peak / 1024 )) MB" ) &
+    local wd=$!
+    trap "kill -9 $pid $wd 2>/dev/null; exit 130" INT TERM
+    wait $pid
+    local st=$?
+    trap - INT TERM
+    wait $wd 2>/dev/null
+    return $st
+}
+
 if [ $# -ne 3 ]; then
   echo "ERROR    : wrong number of arguments"
   echo "USAGE    : rtlsim.sh <top module> <stimulus file> <submit file>"
@@ -51,6 +82,14 @@ else
     SUBMIT_FLAT="$3"
 fi
 
+# ARV_IPS_DIR: another copy of arvern-ips (e.g. a pinned export of a commit)
+# in place of the sibling repository, for every IP source and model
+if [ -n "${ARV_IPS_DIR:-}" ] && [ "$SUBMIT_FLAT" = "./submit_sim.f" ]; then
+    IPS_REAL=$(cd "$SCRIPT_DIR/../../../../../../arvern-ips" && pwd -P)
+    sed -i.bak "s#${IPS_REAL}/#${ARV_IPS_DIR%/}/#g" "$SUBMIT_FLAT" && rm -f "$SUBMIT_FLAT.bak"
+    echo "arvern-ips from ARV_IPS_DIR: $ARV_IPS_DIR"
+fi
+
 ###############################################################################
 #                         Start verilog simulation                            #
 ###############################################################################
@@ -83,9 +122,9 @@ if [ "$VERILOG_SIMULATOR" = iverilog ]; then
     echo "Running simulation with: Icarus Verilog (iverilog)"
 
     if [[ $(uname -s) == CYGWIN* ]]; then
-        vvp.exe ./simv ${SIMULATION_PLUSARGS:-}
+        arv_sim_guard vvp.exe ./simv ${SIMULATION_PLUSARGS:-}
     else
-        ./simv ${SIMULATION_PLUSARGS:-}
+        arv_sim_guard ./simv ${SIMULATION_PLUSARGS:-}
     fi
 
 elif [ "$VERILOG_SIMULATOR" = verilator ]; then
@@ -106,6 +145,10 @@ elif [ "$VERILOG_SIMULATOR" = verilator ]; then
             -D*) vargs="$vargs +define+${d#-D}" ;;
         esac
     done
+    # C++ optimisation of the model's fast path (ARV_VL_OPT=-O3; Verilator's default is -Os)
+    if [ -n "${ARV_VL_OPT:-}" ]; then
+        vargs="$vargs -MAKEFLAGS OPT_FAST=${ARV_VL_OPT}"
+    fi
     # Virtual board window (SIMULATION_SCREEN=1, SIMULATION_SCREEN_INPUT=0|1)
     sdl_args=""
     if [ "${SIMULATION_SCREEN:-0}" = 1 ]; then
@@ -119,7 +162,7 @@ elif [ "$VERILOG_SIMULATOR" = verilator ]; then
         $vargs $sdl_args +incdir+. -f $SUBMIT_FLAT \
         --top-module $1 --Mdir obj_dir -o simv > verilator_build.log 2>&1 \
         || { tail -40 verilator_build.log; exit 1; }
-    ./obj_dir/simv +verilator+rand+reset+1 ${SIMULATION_PLUSARGS:-}
+    arv_sim_guard ./obj_dir/simv +verilator+rand+reset+1 ${SIMULATION_PLUSARGS:-}
 
 else
 

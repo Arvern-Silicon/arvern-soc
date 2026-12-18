@@ -133,7 +133,7 @@ int arv_sscanf(const char *s, const char *fmt, ...)
 
 /*------------------------------- report -------------------------------------*/
 
-extern char _heap_start[], _heap_end[], _bss_end[], _stack_end[];
+extern char _heap_start[], _heap_end[], _stack_start[], _stack_end[];   // the stack region: the scratch SRAM (link.ld)
 #define STACK_MARK 0x57AC57ACu
 
 /* The stack below the current one marked, so the report can tell how deep it
@@ -141,7 +141,7 @@ extern char _heap_start[], _heap_end[], _bss_end[], _stack_end[];
  * frame address would be its caller's, whose locals lie below it) */
 __attribute__((noinline)) void arv_stack_paint(void)
 {
-    uint32_t *p = (uint32_t *) (((uintptr_t) _bss_end + 3u) & ~3u);
+    uint32_t *p = (uint32_t *) (((uintptr_t) _stack_start + 3u) & ~3u);
     uint32_t *sp;
     __asm__ volatile ("mv %0, sp" : "=r" (sp));
     sp -= 64;
@@ -151,7 +151,7 @@ __attribute__((noinline)) void arv_stack_paint(void)
 
 void arv_mem_report(const char *where)
 {
-    const uint32_t *p = (const uint32_t *) (((uintptr_t) _bss_end + 3u) & ~3u);
+    const uint32_t *p = (const uint32_t *) (((uintptr_t) _stack_start + 3u) & ~3u);
     while (p < (const uint32_t *) _stack_end && *p == STACK_MARK)
         p++;
     arv_printf("mem %s: stack %u, heap %u of %u\n", where, (unsigned) ((const char *) _stack_end - (const char *) p),

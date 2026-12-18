@@ -1,8 +1,9 @@
 # VC Static Lint — arvern_fpga (DE0-Nano-SoC)
 
-Signoff-grade structural lint for the DE0-Nano-SoC FPGA top: the arvern core,
-the AHB interconnect, the board peripherals and the ACLINT as one elaboration.
-Separate from and additional to the Verilator lint in
+Sign-off structural lint for the DE0-Nano-SoC FPGA top: the aRVern core,
+the AHB interconnect, the board peripherals, the ACLINT and the Belenos graphics
+controller as one elaboration.
+It runs in addition to the Verilator lint in
 `sim/rtl_sim/run/run_lint`; neither replaces the other.
 
 ## Usage
@@ -38,7 +39,7 @@ finishes. There is no fabric axis here: unlike the ASIC's, this board's
   of that file into `results/rtl_params.tcl` as `RTL_PARAM_<NAME>`, which is
   what `rules.tcl` and `waivers.tcl` branch on.
 
-  This is load-bearing on this board. It builds **`ASYNC_RST_EN=0`**, and the
+  This matters on this board, which builds **`ASYNC_RST_EN=0`**: the
   two reset rules are mutually exclusive: `CODING_FF_NO_ASYNC` (every flop must
   be sync-reset) is what belongs here, `CODING_RST_ASYNC_FF` is what belongs on
   the ASIC. Enforcing the wrong one flags every flop on the board. The run log
@@ -46,39 +47,24 @@ finishes. There is no fabric axis here: unlike the ASIC's, this board's
 
 ## Status
 
-Clean as of 2026-09-13, default stage set (no `-lang`):
+Clean on the default stage set (no `-lang`): 0 errors, 0 warnings, `stale=0`. The
+reasoning for every waiver is in `waivers.tcl` and `rules.tcl`; in short:
 
-```
-err=0  warn=0  info=0  stale=0  waived=4068
-```
-
-The first run (2026-09-12) reported `err=82 warn=14`. Getting to zero took one
-RTL fix and a set of adjudicated waivers; the reasoning for every one is in
-`waivers.tcl` and in `rules.tcl`, but the headline dispositions were:
-
-- **RTL fix** — `ahb_interconnect_fused.v` sank its unused AHB sideband nets
-  with `&{1'b0, ...}`, which is a constant 0: a structural linter folds it away
-  and reports every operand as unloaded (26 findings). Changed to `|{1'b0, ...}`,
-  the form the ASIC's `ahb_bus_system.v` already used. Same fix applied to the
-  one such site in this board's `ahb_bus_system.v`. Verilator lint unchanged.
-- **Rule policy** — `CODING_TREE_NO_FEEDTHROU` (33 findings, every one AHB
-  fabric wiring) moved into the hierarchy/topology disable block of
-  `rules.tcl`, alongside `CODING_HW_SNAKE_PATH`; applied to all four copies.
+- **Rule policy** — `CODING_TREE_NO_FEEDTHROU` (AHB fabric wiring) sits in the
+  hierarchy/topology disable block of `rules.tcl`, alongside `CODING_HW_SNAKE_PATH`.
 - **Waivers** — `reset_gen` and the cJTAG TCKC domain are async-reset by
   necessity in a sync-reset build; registered feedback through `arv_ipdff`
-  port maps; and the bidirectional pad ring (`io_buf`, GPIO_1) which an
-  ASIC-oriented ruleset objects to on principle. (The register decoders'
-  unmapped one-hot slots were a waiver here at first; they are now sunk
-  explicitly in this board's `apb_led_key_sw.v`.)
+  port maps; and the bidirectional pad ring (`io_buf`, GPIO_1), which an
+  ASIC-oriented ruleset objects to on principle.
 
 `stale=0` is the signal to protect: it means every waiver in `waivers.tcl`
 matched something. A non-zero count means a waiver has gone stale or is scoped
 to a configuration that is not being linted.
 
 It is an invariant of the **full-top, rule-policy, default-stage** run only.
-The `-lang` stage has been validated on the ASIC side (`stale=0` there) but
-**not** on this board; expect to adjudicate the `DO_LANG`-gated waiver block
-the first time you pass `-lang` here. It does not hold, and is not meant to,
+The `-lang` stage is validated on the ASIC side (`stale=0` there) but not on
+this board: passing `-lang` here may need the `DO_LANG`-gated waiver block
+adjudicated. It does not hold, and is not meant to,
 under `-raw` (no rule policy, so the violation population is different), nor
 under `-top <submodule>`, where waivers scoped to RTL outside that subtree
 cannot match by construction.
@@ -90,7 +76,7 @@ not waived by it, which is the correct outcome — nothing to fix.
 
 ## Policy files
 
-- `rules.tcl` — per-tag enable/disable. Copied **verbatim** from
+- `rules.tcl` — per-tag enable/disable, taken from
   `arvern/lint/vc_static/rules.tcl`; it is house policy, not design-specific.
   Keep the copies in step, and make any divergence a deliberate commented one.
 - `waivers.tcl` — design waivers. The arvern and ahb_aclint waivers are

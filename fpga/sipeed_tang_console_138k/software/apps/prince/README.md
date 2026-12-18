@@ -28,6 +28,13 @@ the microSD card. It is started from the boot menu
 - FatFs: the shared copy in [`../../lib/fatfs`](../../lib/fatfs).
 - The game's resources are the DOS game's and are **not** in this
   repository: `tools/fetch_data.py` downloads them (next section).
+- **Not on the release card.** The microSD content attached to the
+  [arvern-soc releases](https://github.com/Arvern-Silicon/arvern-soc/releases)
+  (`tang-console-138k_sdcard.zip`) does not include this program, since its
+  resources are not redistributed: build it, fetch the data and install it on
+  your card as below. [`../../tools/gpl_source_zip.py`](../../tools/gpl_source_zip.py)
+  still makes its complete source (`tang-console-138k_prince_source.zip`) for
+  anyone who passes the built program on.
 
 ## Game data
 
@@ -47,10 +54,10 @@ against the SHA-256 of its file list, then makes the files the port reads
 | `TITLE.PNG` | `tools/fetch_data.py` | the title screen, the boot menu's preview |
 
 The tunes take about five minutes of processor time, spread over the cores
-(a minute or two on most computers): the sequencer is SDLPoP's (its timing, its
-voice allocation and the frequencies and volumes it gives the chip), the
-chip a two-operator OPL3 at its own rate (49716 Hz) resampled to 22.05 kHz,
-in pure Python, the tunes in parallel.
+(a minute or two on most computers). The sequencer is SDLPoP's (its timing, its
+voice allocation and the frequencies and volumes it gives the chip); the
+chip is modelled as a two-operator OPL3 at its own rate (49716 Hz), resampled
+to 22.05 kHz, in pure Python, with the tunes rendered in parallel.
 
 The program changes to its folder on the card, `/APPS/PRINCE`, which holds
 the `*.PAK` and `MUS*.ADP` files.
@@ -68,9 +75,9 @@ make                         # -> prince.elf (hardware), prince_sim.elf (simulat
 builds both images in `arv/` (`obj/`, `obj_sim/`); the simulation build
 (`-DSIMULATION`) runs the game clock 500 times faster and reports its frames
 and levels on the TTY. Target: the RV32E core of the Tang (`rv32emc` with
-Zba, Zbb, Zbs, Zbc, Zcb; newlib-nano), 160 KB of program memory (the image
-uses about 116 KB), 128 KB of SRAM, the Belenos VRAM. The build uses
-link-time optimisation and `-msave-restore`.
+Zba, Zbb, Zbs, Zbc, Zcb; newlib-nano), the program in the SDRAM (about
+118 KB of code), the stack in the scratch SRAM, the Belenos VRAM. The build
+uses link-time optimisation and `-msave-restore`.
 
 ## Files
 
@@ -85,21 +92,19 @@ link-time optimisation and `-msave-restore`.
 
 ## How it works
 
-**Memory.** SDLPoP loads every sprite set of a level as 8-bit images, more
-than the Tang's 128 KB of SRAM; here the resources stay on the card and in
-the VRAM until they are drawn:
+**Memory.** SDLPoP loads every sprite set of a level as 8-bit images; here
+the images stay on the card and in the VRAM, where the GPU draws them from,
+and what only the core reads is in the SDRAM:
 
 | Where | What |
 |---|---|
-| program memory | the code and the game's constant tables |
-| SRAM | the game's state, the open packs' tables, picosdl's surface headers and event queue, 8 KB of stack |
-| VRAM 0 – 64 KB | the displayed frame, 320 x 200 at 8 bpp |
-| VRAM 64 – 128 KB | the frame the game draws in |
-| VRAM 128 – 144 KB | the digitised sound that plays |
-| VRAM 144 – 152 KB | the music ring |
-| VRAM 152 – 164 KB | the font's glyphs |
-| VRAM 164 – 172 KB | picosdl's surface arena (the peels) |
-| VRAM 172 – 272 KB | the image cache |
+| SDRAM | the code and the game's constant tables, the game's state, the open packs' tables, picosdl's surface headers and event queue, the digitised sound that plays (a whole pack entry), the music ring |
+| scratch SRAM | the stack |
+| VRAM 0 – 125 KB | the two displayed frames, 320 x 200 at 8 bpp, shown in turn |
+| VRAM 125 – 187.5 KB | the frame the game draws in |
+| VRAM 187.5 – 192.5 KB | the font's glyphs |
+| VRAM 192.5 – 200.5 KB | picosdl's surface arena (the peels) |
+| VRAM 200.5 – 272 KB | the image cache (71.5 KB) |
 
 **Video** (`psdl_tang.c`). picopop keeps one frame, as the Pico's panel
 shows only what is sent to it; Belenos shows its frame continuously, so the
@@ -121,10 +126,10 @@ cache is emptied. A test build draws every GPU operation with the CPU loops
 too, into a copy of the destination (the displayed frame serves as the
 scratch, so its pictures are not the game's), and reports on the TTY every
 50 presents the operations checked and those that differ ("prince: gpu
-check ..."): set `FLAVOR="-DSIMULATION -DPSDL_GPU_CHECK"` for the
-simulation image in the top `Makefile`, `rm -rf arv/obj_sim` (the objects
-do not follow a change of defines), `make`, run the simulation, then
-restore the line and remove `arv/obj_sim` again.
+check ..."): run the simulation with
+`SIMULATION_FW_DEFINES=-DPSDL_GPU_CHECK ./run prince -nodump` (or build
+with `make SIM_FW_DEFINES=-DPSDL_GPU_CHECK`): the simulation objects are
+rebuilt whenever these defines change.
 
 **Resources** (`pak.c`, `resources.h`). Opening a DAT file opens its pack
 and reads its table. A sprite set becomes 4-bit images (picosdl's
@@ -136,7 +141,7 @@ palettes, sounds) is read from the card when the game asks for it.
 
 **Sound** (`audio.c`, `music.c`). picosdl's mixer runs in the I2S `TX_LOW`
 interrupt at 22.04 kHz (each sample sent twice, 44.08 kHz): the digitised
-sound the game plays, read from the card into the VRAM, plus the tune
+sound the game plays, read from the card into the SDRAM, plus the tune
 streamed from its `MUSnn.ADP` file through an 8 KB ring that the main loop
 keeps filled.
 
@@ -144,7 +149,7 @@ keeps filled.
 as the PC keyboard: the d-pad is the arrows (run, jump, crouch; Up also
 climbs), A Shift (grab, pick up, strike), B Up (jump), Y Down (crouch), X
 Space (time left), Start Enter, Select Esc (pause). A keyboard's keys are
-the PC's.
+the PC's. Select + Start (or Ctrl+Q on a keyboard): back to the boot menu.
 
 ## Simulation
 

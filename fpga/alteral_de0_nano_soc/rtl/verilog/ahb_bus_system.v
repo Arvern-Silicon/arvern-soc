@@ -21,8 +21,11 @@
 //                               controller is in the top level)
 //                             - PLIC
 //                             - AHB-to-APB bridge (64KB at 0x10040000) with
-//                               the board I/O, GPIO (GPIO_1 header) and GPIO
-//                               (Arduino header) as APB4 completers
+//                               the board I/O, GPIO (GPIO_1 header), GPIO
+//                               (Arduino header), the LT24 touch SPI and GPIO,
+//                               and the Arduino I2C and SPI (alternate
+//                               functions of the Arduino GPIO) as APB4
+//                               completers
 //----------------------------------------------------------------------------
 
 module  ahb_bus_system #(
@@ -45,6 +48,10 @@ parameter                ASYNC_RST_EN = 1'b1      // Reset architecture: 1=async
 input  wire              hclk_i,
 input  wire              hresetn_i,
 output wire              hclk_en_o,
+
+// DEBUG
+//======================================
+input  wire              dbg_stoptime_i,          // the core's dcsr.stoptime in Debug Mode: MTIME held
 
 // EXECUTABLE AHB BUS MANAGER INTERFACE
 //========================================
@@ -150,7 +157,16 @@ output wire       [25:0] gpio_oe_o,               // pin output enables, 1 = dri
 //========================================
 input  wire       [15:0] gpio_ard_i,              // pin values (asynchronous)
 output wire       [15:0] gpio_ard_o,              // pin output values
-output wire       [15:0] gpio_ard_oe_o            // pin output enables, 1 = drive
+output wire       [15:0] gpio_ard_oe_o,           // pin output enables, 1 = drive
+
+// TOUCH CONTROLLER (LT24 touch ADC, AD7843)
+//========================================
+output wire              tch_sck_o,               // DCLK
+output wire              tch_cs_n_o,              // CS_N
+output wire              tch_mosi_o,              // DIN
+input  wire              tch_miso_i,              // DOUT (asynchronous)
+input  wire              tch_penirq_n_i,          // PENIRQ_N (asynchronous)
+input  wire              tch_busy_i               // BUSY (asynchronous)
 
 );
 
@@ -315,6 +331,10 @@ wire                     s_apb_hclk_en;
 wire                     apb_lks_pclk_en;
 wire                     apb_gpio_pclk_en;
 wire                     apb_gpio_ard_pclk_en;
+wire                     apb_tch_spi_pclk_en;
+wire                     apb_tch_gpio_pclk_en;
+wire                     apb_ard_i2c_pclk_en;
+wire                     apb_ard_spi_pclk_en;
 wire                     s_aclint_hclk_en;
 wire                     s_blns_hclk_en;
 wire                     s_plic_hclk_en;
@@ -322,18 +342,40 @@ wire                     s_plic_hclk_en;
 wire                     aclint_mtimer_wake_lf;
 
 // PLIC interrupt sources: [1..26] GPIO pins 0..25, [27] KEY, [28] SW,
-// [32..47] Arduino GPIO pins 0..15
+// [29] touch SPI, [30] touch PENIRQ_N, [31] touch BUSY,
+// [32..47] Arduino GPIO pins 0..15, [48] Arduino I2C, [49] Arduino SPI
 wire                     periph0_irq_key;
 wire                     periph0_irq_sw;
 wire              [25:0] gpio_irq;
 wire                     gpio_irq_any;
 wire              [15:0] gpio_ard_irq;
 wire                     gpio_ard_irq_any;
-wire              [47:0] plic_irq_src;
+wire                     tch_spi_irq;
+wire               [1:0] tch_gpio_irq;
+wire                     tch_gpio_irq_any;
+wire                     ard_i2c_irq;
+wire                     ard_spi_irq;
+wire              [49:0] plic_irq_src;
 
 // GPIO alternate-function ownership outputs (ALT_NR=0: always 0)
 wire           [4*26-1:0] gpio_alt_act_unused;
-wire           [4*16-1:0] gpio_ard_alt_act_unused;
+wire           [2*16-1:0] gpio_ard_alt_act_unused;
+
+// Arduino GPIO alternate functions (section 10b)
+wire              [15:0] ard_alt0_act;                 // pins owned by the I2C
+wire              [15:0] ard_alt1_act;                 // pins owned by the SPI
+wire              [15:0] ard_alt0_oe;
+wire              [15:0] ard_alt1_o;
+wire              [15:0] ard_alt1_oe;
+wire                     ard_i2c_scl_in;
+wire                     ard_i2c_sda_in;
+wire                     ard_i2c_scl_pd;
+wire                     ard_i2c_sda_pd;
+wire                     ard_spi_sck;
+wire                     ard_spi_cs_n;
+wire               [3:0] ard_spi_io_o;
+wire               [3:0] ard_spi_io_oe;
+wire               [3:0] ard_spi_io_i;
 
 //=============================================================================
 // 2)  FUSED AHB INTERCONNECT
@@ -533,13 +575,17 @@ sram_48kb #(.MEM_ADDRW(SRAM_NX_ADDRW), .MEM_BANKS(SRAM_NX_SIZE / 8192), .ASYNC_R
 // 6) AHB-TO-APB BRIDGE
 //=============================================================================
 //
-//   64KB at 0x10040000 (decoder bit 2). Three APB4 completers, 4KB each:
+//   64KB at 0x10040000 (decoder bit 2). Seven APB4 completers, 4KB each:
 //     0x10040000  board I/O                  (psel[0])
 //     0x10041000  GPIO (GPIO_1 header)       (psel[1])
 //     0x10042000  GPIO (Arduino header)      (psel[2])
+//     0x10043000  SPI (LT24 touch ADC)       (psel[3])
+//     0x10044000  GPIO (LT24 touch lines)    (psel[4])
+//     0x10045000  I2C (Arduino header)       (psel[5])
+//     0x10046000  SPI (Arduino header)       (psel[6])
 //   The rest of the window answers with the AHB ERROR response. PCLK = HCLK.
 //
-localparam               APB_NR         = 3;
+localparam               APB_NR         = 7;
 
 wire        [APB_NR-1:0] apb_psel;
 wire              [15:0] apb_paddr;
@@ -556,8 +602,8 @@ wire        [APB_NR-1:0] apb_pslverr;
 
 ahb_apb_bridge #(.SLV_NR       (APB_NR),
                  .ADDRW        (16),
-                 .SLV_BASE     ({16'h2000, 16'h1000, 16'h0000}),
-                 .SLV_AW       ({5'd12,    5'd12,    5'd12   }),
+                 .SLV_BASE     ({16'h6000, 16'h5000, 16'h4000, 16'h3000, 16'h2000, 16'h1000, 16'h0000}),
+                 .SLV_AW       ({5'd12,    5'd12,    5'd12,    5'd12,    5'd12,    5'd12,    5'd12   }),
                  .ASYNC_RST_EN (ASYNC_RST_EN)) ahb_apb_bridge_inst (
 
 // AHB CLOCK & RESET
@@ -655,6 +701,7 @@ ahb_aclint #(.SU_MODE_EN    (SU_MODE_EN),              // S-mode software IRQ (S
     .hclk_aon_i            ( hclk_aon_i                                ),
     .hclk_aon_en_i         ( 1'b1                                      ),  // hclk_aon_i is free-running in this example (no deep-sleep oscillator controller)
     .scan_mode_i           ( 1'b0                                      ),  // functional mode; no DFT insertion at this level
+    .dbg_stoptime_i        ( dbg_stoptime_i                            ),  // MTIME held while the core is halted with dcsr.stoptime
     .hresetn_i             ( hresetn_i                                 ),
     .hclk_en_o             ( s_aclint_hclk_en                          ),
     .mtimer_wake_lf_o      ( aclint_mtimer_wake_lf                     ),
@@ -734,14 +781,17 @@ assign s_blns_hclk_en     = blns_hclk_en_i;
 //   hart's M-mode external interrupt, context 1 its S-mode one. KEY and SW
 //   reach the hart only through the PLIC.
 //
-assign plic_irq_src = {gpio_ard_irq,                        // [47:32] Arduino GPIO pins 15..0
-                       3'b000,                              // [31:29] unused
+assign plic_irq_src = {ard_spi_irq,                         // [49]    Arduino SPI
+                       ard_i2c_irq,                         // [48]    Arduino I2C
+                       gpio_ard_irq,                        // [47:32] Arduino GPIO pins 15..0
+                       tch_gpio_irq,                        // [31:30] touch BUSY, PENIRQ_N
+                       tch_spi_irq,                         // [29]    touch SPI
                        periph0_irq_sw,                      // [28]    SW
                        periph0_irq_key,                     // [27]    KEY
                        gpio_irq,                            // [26:1]  GPIO pins 25..0
                        1'b0};                               // [0]     reserved
 
-ahb_plic #(.NUM_SOURCES   (47),                        // Sources 1..47
+ahb_plic #(.NUM_SOURCES   (49),                        // Sources 1..49
            .NUM_HARTS     (1),                         // Single hart
            .SU_MODE_EN    (SU_MODE_EN),                // S-mode context with the core's S-mode
            .PRIO_BITS     (3),                         // Priorities 0..7
@@ -851,6 +901,25 @@ wire        gpio_wake_unused = gpio_wake;
 //   16 pins, ARDUINO_IO[15:0], APB completer 2: 4KB at 0x10042000; the
 //   128-byte register window repeats across it. Fabric-policed.
 //
+//   Two alternate functions (ALT_EN, ALT_SEL0):
+//     0  I2C (section 10d): SDA on D2 or SDA (pin 14), SCL on D3 or SCL
+//        (pin 15), open drain; the firmware hands over one pair, or both
+//     1  SPI (section 10e): D10 CS_N, D11 MOSI, D12 MISO, D13 SCK
+//   A function on any other pin leaves the pin undriven. An input reads 1
+//   (released) unless its function owns a pin carrying it.
+//
+localparam        [15:0] ARD_I2C_SDA_PINS = 16'h4004;  // D2, SDA
+localparam        [15:0] ARD_I2C_SCL_PINS = 16'h8008;  // D3, SCL
+
+assign ard_alt0_oe       = ({16{ard_i2c_sda_pd}} & ARD_I2C_SDA_PINS) |
+                           ({16{ard_i2c_scl_pd}} & ARD_I2C_SCL_PINS);
+assign ard_i2c_sda_in    = &(gpio_ard_i | ~(ard_alt0_act & ARD_I2C_SDA_PINS));
+assign ard_i2c_scl_in    = &(gpio_ard_i | ~(ard_alt0_act & ARD_I2C_SCL_PINS));
+
+assign ard_alt1_o        = {2'b00, ard_spi_sck, 1'b0, ard_spi_io_o[0], ard_spi_cs_n, 10'h000};
+assign ard_alt1_oe       = 16'h2C00;                   // D10, D11, D13 driven; D12 an input
+assign ard_spi_io_i      = {2'b11, (gpio_ard_i[12] | ~ard_alt1_act[12]), 1'b1};
+
 wire        gpio_ard_wake;
 
 wire              [15:0] gpio_ard_ie;                 // input enables: FPGA pads keep their receivers on
@@ -858,6 +927,7 @@ wire              [15:0] gpio_ard_ie;                 // input enables: FPGA pad
 apb_gpio #(.GPIO_NR       (16),                        // Arduino header D0-D13, SDA, SCL
            .ADDRW         (7),                         // 128-byte register window
            .SYNC_EN       (1),                         // Asynchronous pad inputs
+           .ALT_NR        (2),                         // 0 I2C, 1 SPI
            .MDELEG_RST    (9'h10F),                    // MDELEG: Machine mode only, PSLVERR
            .INP_CGATE_EN  (0),                         // No clock gate on the FPGA clock tree
            .ASYNC_RST_EN  (ASYNC_RST_EN))      apb_gpio_ard_inst (
@@ -892,24 +962,249 @@ apb_gpio #(.GPIO_NR       (16),                        // Arduino header D0-D13,
     .irq_o                 ( gpio_ard_irq                                  ),
     .irq_any_o             ( gpio_ard_irq_any                              ),
 
-// ALTERNATE FUNCTIONS (ALT_NR=0: none)
-    .alt0_o_i              ( 16'h0                                     ),
-    .alt0_oe_i             ( 16'h0                                     ),
-    .alt0_act_o            ( gpio_ard_alt_act_unused[15:0]             ),
-    .alt1_o_i              ( 16'h0                                     ),
-    .alt1_oe_i             ( 16'h0                                     ),
-    .alt1_act_o            ( gpio_ard_alt_act_unused[31:16]            ),
+// ALTERNATE FUNCTIONS (ALT_NR=2: 0 I2C, 1 SPI)
+    .alt0_o_i              ( 16'h0                                     ),  // open drain: pull low or release
+    .alt0_oe_i             ( ard_alt0_oe                               ),
+    .alt0_act_o            ( ard_alt0_act                              ),
+    .alt1_o_i              ( ard_alt1_o                                ),
+    .alt1_oe_i             ( ard_alt1_oe                               ),
+    .alt1_act_o            ( ard_alt1_act                              ),
     .alt2_o_i              ( 16'h0                                     ),
     .alt2_oe_i             ( 16'h0                                     ),
-    .alt2_act_o            ( gpio_ard_alt_act_unused[47:32]            ),
+    .alt2_act_o            ( gpio_ard_alt_act_unused[15:0]             ),
     .alt3_o_i              ( 16'h0                                     ),
     .alt3_oe_i             ( 16'h0                                     ),
-    .alt3_act_o            ( gpio_ard_alt_act_unused[63:48]            ),
+    .alt3_act_o            ( gpio_ard_alt_act_unused[31:16]            ),
 
 // WAKE (no oscillator controller on this board)
     .gpio_wake_o           ( gpio_ard_wake                                 )
 );
 wire        gpio_ard_wake_unused = gpio_ard_wake;
+
+
+//=============================================================================
+// 10c) TOUCH CONTROLLER (LT24 touch ADC)
+//=============================================================================
+//
+//   The LT24's AD7843 is a SPI device (mode 0, DCLK up to 2 MHz, 24 clocks per
+//   conversion): apb_spi, APB completer 3, 4KB at 0x10043000, PLIC source 29.
+//   Its pen interrupt and busy lines are the two pins of an apb_gpio, APB
+//   completer 4, 4KB at 0x10044000: pin 0 PENIRQ_N (PLIC source 30), pin 1
+//   BUSY (PLIC source 31). The 128-byte register windows repeat across their
+//   4KB. Fabric-policed (MDELEG: Machine mode only).
+//
+wire               [3:0] tch_spi_io_o;
+wire               [3:0] tch_spi_io_oe;
+wire               [3:0] tch_spi_io_i;
+
+apb_spi #(.LANES_MAX        (1),                       // single lane
+          .CS_NR            (1),                       // the touch ADC
+          .RX_EN            (1),
+          .POLL_EN          (0),
+          .TX_FIFO_AW       (2),                       // 4 entries
+          .RX_FIFO_AW       (2),                       // 4 words
+          .ADDRW            (7),                       // 128-byte register window
+          .MDELEG_RST       (9'h10F),                  // MDELEG: Machine mode only, PSLVERR
+          .DBG_PMASTER_MASK (4'b1000),                 // PMASTER[3]: the core's data port (SBA) tag
+          .ASYNC_RST_EN     (ASYNC_RST_EN))     apb_tch_spi_inst (
+
+// APB CLOCK & RESET
+    .pclk_i                ( hclk_i                                    ),
+    .presetn_i             ( hresetn_i                                 ),
+    .pclk_en_o             ( apb_tch_spi_pclk_en                       ),
+
+// APB INTERFACE
+    .psel_i                ( apb_psel[3]                               ),
+    .penable_i             ( apb_penable                               ),
+    .paddr_i               ( apb_paddr[6:0]                            ),
+    .pwrite_i              ( apb_pwrite                                ),
+    .pwdata_i              ( apb_pwdata                                ),
+    .pstrb_i               ( apb_pstrb                                 ),
+    .pprot_i               ( apb_pprot                                 ),
+    .psmode_i              ( apb_psmode                                ),
+    .pmaster_i             ( apb_pmaster                               ),
+    .prdata_o              ( apb_prdata[127:96]                        ),
+    .pready_o              ( apb_pready[3]                             ),
+    .pslverr_o             ( apb_pslverr[3]                            ),
+
+// SPI PADS
+    .spi_sck_o             ( tch_sck_o                                 ),
+    .spi_cs_o              ( tch_cs_n_o                                ),
+    .spi_io_o              ( tch_spi_io_o                              ),
+    .spi_io_oe_o           ( tch_spi_io_oe                             ),
+    .spi_io_i              ( tch_spi_io_i                              ),
+
+// INTERRUPT
+    .irq_o                 ( tch_spi_irq                               )
+);
+
+// DIN is an output only (IO0 driven from reset); DOUT is the receive lane IO1
+assign tch_mosi_o        = tch_spi_io_o[0];
+assign tch_spi_io_i      = {2'b11, tch_miso_i, 1'b1};
+wire               [6:0] tch_spi_io_unused = {tch_spi_io_o[3:1], tch_spi_io_oe};
+
+wire               [1:0] tch_gpio_o_unused;
+wire               [1:0] tch_gpio_oe_unused;
+wire               [1:0] tch_gpio_ie_unused;
+wire           [4*2-1:0] tch_gpio_alt_act_unused;
+wire                     tch_gpio_wake;
+
+apb_gpio #(.GPIO_NR       (2),                         // PENIRQ_N, BUSY
+           .ADDRW         (7),                         // 128-byte register window
+           .SYNC_EN       (1),                         // Asynchronous pad inputs
+           .MDELEG_RST    (9'h10F),                    // MDELEG: Machine mode only, PSLVERR
+           .INP_CGATE_EN  (0),                         // No clock gate on the FPGA clock tree
+           .ASYNC_RST_EN  (ASYNC_RST_EN))      apb_tch_gpio_inst (
+
+// APB CLOCK & RESET
+    .pclk_i                ( hclk_i                                    ),
+    .pclk_aon_i            ( hclk_aon_i                                ),  // input path: pins watched while the bus clock is gated
+    .presetn_i             ( hresetn_i                                 ),
+    .pclk_en_o             ( apb_tch_gpio_pclk_en                      ),
+    .scan_mode_i           ( 1'b0                                      ),  // functional mode; no DFT insertion at this level
+
+// APB INTERFACE
+    .psel_i                ( apb_psel[4]                               ),
+    .penable_i             ( apb_penable                               ),
+    .paddr_i               ( apb_paddr[6:0]                            ),
+    .pwrite_i              ( apb_pwrite                                ),
+    .pwdata_i              ( apb_pwdata                                ),
+    .pstrb_i               ( apb_pstrb                                 ),
+    .pprot_i               ( apb_pprot                                 ),
+    .psmode_i              ( apb_psmode                                ),
+    .prdata_o              ( apb_prdata[159:128]                       ),
+    .pready_o              ( apb_pready[4]                             ),
+    .pslverr_o             ( apb_pslverr[4]                            ),
+
+// PINS (inputs only: the pads have no output driver)
+    .gpio_i                ( {tch_busy_i, tch_penirq_n_i}              ),
+    .gpio_o                ( tch_gpio_o_unused                         ),
+    .gpio_oe_o             ( tch_gpio_oe_unused                        ),
+    .gpio_ie_o             ( tch_gpio_ie_unused                        ),  // FPGA pads: input receivers always on
+
+// INTERRUPTS
+    .irq_o                 ( tch_gpio_irq                              ),
+    .irq_any_o             ( tch_gpio_irq_any                          ),
+
+// ALTERNATE FUNCTIONS (ALT_NR=0: none)
+    .alt0_o_i              ( 2'h0                                      ),
+    .alt0_oe_i             ( 2'h0                                      ),
+    .alt0_act_o            ( tch_gpio_alt_act_unused[1:0]              ),
+    .alt1_o_i              ( 2'h0                                      ),
+    .alt1_oe_i             ( 2'h0                                      ),
+    .alt1_act_o            ( tch_gpio_alt_act_unused[3:2]              ),
+    .alt2_o_i              ( 2'h0                                      ),
+    .alt2_oe_i             ( 2'h0                                      ),
+    .alt2_act_o            ( tch_gpio_alt_act_unused[5:4]              ),
+    .alt3_o_i              ( 2'h0                                      ),
+    .alt3_oe_i             ( 2'h0                                      ),
+    .alt3_act_o            ( tch_gpio_alt_act_unused[7:6]              ),
+
+// WAKE (no oscillator controller on this board)
+    .gpio_wake_o           ( tch_gpio_wake                             )
+);
+wire        tch_gpio_wake_unused = tch_gpio_wake;
+
+
+//=============================================================================
+// 10d) I2C (Arduino header)
+//=============================================================================
+//
+//   apb_i2c, APB completer 5, 4KB at 0x10045000, PLIC source 48; its lines
+//   are alternate function 0 of the Arduino GPIO (section 10b). The 128-byte
+//   register window repeats across the 4KB. Fabric-policed (MDELEG: Machine
+//   mode only).
+//
+apb_i2c #(.CMD_FIFO_AW      (2),                       // 4 entries
+          .RX_FIFO_AW       (2),                       // 4 bytes
+          .ADDRW            (7),                       // 128-byte register window
+          .MDELEG_RST       (9'h10F),                  // MDELEG: Machine mode only, PSLVERR
+          .DBG_PMASTER_MASK (4'b1000),                 // PMASTER[3]: the core's data port (SBA) tag
+          .ASYNC_RST_EN     (ASYNC_RST_EN))     apb_ard_i2c_inst (
+
+// APB CLOCK & RESET
+    .pclk_i                ( hclk_i                                    ),
+    .presetn_i             ( hresetn_i                                 ),
+    .pclk_en_o             ( apb_ard_i2c_pclk_en                       ),
+
+// APB INTERFACE
+    .psel_i                ( apb_psel[5]                               ),
+    .penable_i             ( apb_penable                               ),
+    .paddr_i               ( apb_paddr[6:0]                            ),
+    .pwrite_i              ( apb_pwrite                                ),
+    .pwdata_i              ( apb_pwdata                                ),
+    .pstrb_i               ( apb_pstrb                                 ),
+    .pprot_i               ( apb_pprot                                 ),
+    .psmode_i              ( apb_psmode                                ),
+    .pmaster_i             ( apb_pmaster                               ),
+    .prdata_o              ( apb_prdata[191:160]                       ),
+    .pready_o              ( apb_pready[5]                             ),
+    .pslverr_o             ( apb_pslverr[5]                            ),
+
+// I2C LINES
+    .scl_i                 ( ard_i2c_scl_in                            ),
+    .sda_i                 ( ard_i2c_sda_in                            ),
+    .scl_pd_o              ( ard_i2c_scl_pd                            ),
+    .sda_pd_o              ( ard_i2c_sda_pd                            ),
+
+// INTERRUPT
+    .irq_o                 ( ard_i2c_irq                               )
+);
+
+
+//=============================================================================
+// 10e) SPI (Arduino header)
+//=============================================================================
+//
+//   apb_spi, APB completer 6, 4KB at 0x10046000, PLIC source 49; its lines
+//   are alternate function 1 of the Arduino GPIO (section 10b): single lane,
+//   one chip select. The 128-byte register window repeats across the 4KB.
+//   Fabric-policed (MDELEG: Machine mode only).
+//
+apb_spi #(.LANES_MAX        (1),                       // single lane
+          .CS_NR            (1),                       // D10
+          .RX_EN            (1),
+          .POLL_EN          (0),
+          .TX_FIFO_AW       (1),                       // 2 entries: byte transfers keep up
+          .RX_FIFO_AW       (1),                       // 2 words
+          .ADDRW            (7),                       // 128-byte register window
+          .MDELEG_RST       (9'h10F),                  // MDELEG: Machine mode only, PSLVERR
+          .DBG_PMASTER_MASK (4'b1000),                 // PMASTER[3]: the core's data port (SBA) tag
+          .ASYNC_RST_EN     (ASYNC_RST_EN))     apb_ard_spi_inst (
+
+// APB CLOCK & RESET
+    .pclk_i                ( hclk_i                                    ),
+    .presetn_i             ( hresetn_i                                 ),
+    .pclk_en_o             ( apb_ard_spi_pclk_en                       ),
+
+// APB INTERFACE
+    .psel_i                ( apb_psel[6]                               ),
+    .penable_i             ( apb_penable                               ),
+    .paddr_i               ( apb_paddr[6:0]                            ),
+    .pwrite_i              ( apb_pwrite                                ),
+    .pwdata_i              ( apb_pwdata                                ),
+    .pstrb_i               ( apb_pstrb                                 ),
+    .pprot_i               ( apb_pprot                                 ),
+    .psmode_i              ( apb_psmode                                ),
+    .pmaster_i             ( apb_pmaster                               ),
+    .prdata_o              ( apb_prdata[223:192]                       ),
+    .pready_o              ( apb_pready[6]                             ),
+    .pslverr_o             ( apb_pslverr[6]                            ),
+
+// SPI PADS
+    .spi_sck_o             ( ard_spi_sck                               ),
+    .spi_cs_o              ( ard_spi_cs_n                              ),
+    .spi_io_o              ( ard_spi_io_o                              ),
+    .spi_io_oe_o           ( ard_spi_io_oe                             ),
+    .spi_io_i              ( ard_spi_io_i                              ),
+
+// INTERRUPT
+    .irq_o                 ( ard_spi_irq                               )
+);
+
+// MOSI is IO0 (driven from reset), MISO the receive lane IO1
+wire               [6:0] ard_spi_io_unused   = {ard_spi_io_o[3:1], ard_spi_io_oe};
+wire              [14:0] ard_alt1_act_unused = {ard_alt1_act[15:13], ard_alt1_act[11:0]};
 
 
 //=============================================================================
@@ -922,6 +1217,10 @@ assign  hclk_en_o       =   interconnect_hclk_en  |
                             apb_lks_pclk_en       |
                             apb_gpio_pclk_en      |
                             apb_gpio_ard_pclk_en  |
+                            apb_tch_spi_pclk_en   |
+                            apb_tch_gpio_pclk_en  |
+                            apb_ard_i2c_pclk_en   |
+                            apb_ard_spi_pclk_en   |
                             s_aclint_hclk_en      |
                             s_blns_hclk_en        |
                             s_plic_hclk_en        ;
@@ -952,6 +1251,7 @@ wire               [9:0] s_plic_haddr_31_22_unused     = s_plic_haddr[31:22];
 // Combined GPIO interrupt (the PLIC takes the per-pin lines)
 wire                     gpio_irq_any_unused           = gpio_irq_any;
 wire                     gpio_ard_irq_any_unused       = gpio_ard_irq_any;
+wire                     tch_gpio_irq_any_unused       = tch_gpio_irq_any;
 
 // Fully-unused subordinate sideband fields (sram_nx)
 wire      [HAUSER_W-1:0] s_sram_nx_hauser_unused       = s_sram_nx_hauser;
@@ -962,7 +1262,6 @@ wire               [3:0] s_sram_nx_hprot_unused        = s_sram_nx_hprot;
 
 // Fully-unused subordinate sideband fields (APB bridge)
 wire               [2:0] s_apb_hburst_unused       = s_apb_hburst;
-wire               [3:0] apb_pmaster_unused        = apb_pmaster;   // no APB completer reads the manager ID
 wire              [25:0] gpio_hdr_ie_unused       = gpio_hdr_ie;   // FPGA pads keep their receivers on
 wire              [15:0] gpio_ard_ie_unused       = gpio_ard_ie;   // FPGA pads keep their receivers on
 wire                     s_apb_hmastlock_unused    = s_apb_hmastlock;

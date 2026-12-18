@@ -19,13 +19,14 @@
 // music, volume and the sound output (board I/O AUDIO_OUT: HDMI, the onboard
 // speaker or a Pmod I2S2), which the programs started from the menu keep.
 //
-// An APP.BIN is the program memory image of an app from 0x20000000, as the
-// J-Link would load it. It replaces the menu in the program memory: the
-// loader block at the top of the program memory (loader.c) reads it, the
-// launch routine above it (stub.S, never reached by an image) starts the app
-// at the reset address. The app then owns the board: KEY0 restarts it, the
-// mode button (SW2, an FPGA reload from flash) brings the menu back when the
-// menu's bitstream is the one in flash.
+// The menu runs from the last megabyte of the SDRAM (0x41F00000), started
+// by the boot loader (../boot_loader) from the card's /MENU.BIN or from the
+// SDRAM after a reset. An APP.BIN is the SDRAM image of an app from
+// 0x40000000: the loader (loader.c) reads it there and the launch routine
+// (stub.S) starts it. The app then owns the board: KEY0 or the mode button
+// (SW2, an FPGA reload from flash) brings the menu back through the boot
+// loader, and an app can go back itself (../../bsp/tang_menu.h: the menu's
+// second entry, straight to the list).
 //
 // The card: without one (or without a FAT file system) the menu says so and
 // tries again every 2 s. While the list is shown it reads the card's first
@@ -58,6 +59,7 @@
 #include "audio.h"
 #include "loader.h"
 #include "sdlink.h"
+#include "tang_video.h"
 
 #define APPS_DIR    "/APPS"
 #define LAST_FILE   APPS_DIR "/LAST.TXT"    // the program started last
@@ -65,8 +67,10 @@
 #define TITLE_MAX   44u
 #define DESC_MAX    58u
 #define LONG_MS     600u                    // KEY1 held this long: start
-#define REPEAT_MS   400u                    // gamepad up / down: auto-repeat after
+#define REPEAT_MS   400u                    // up / down / page held: auto-repeat after
 #define RATE_MS     90u                     //   and then every
+#define FAST_MS     1000u                   //   and held this long
+#define RATE_FAST_MS 30u                    //   every
 #define PROBE_MS    2000u                   // card check interval in the menu
 #define SFX_MS      300u                    // the confirm sound plays out, at most this long
 #define PREVIEW_MS  250u                    // the selection still this long: its preview
@@ -95,7 +99,7 @@ typedef struct {
     bool     crc;                           // has an APP.CRC
 } app_t;
 
-static app_t    apps[APPS_MAX];
+static app_t    apps[APPS_MAX] __attribute__((section(".sdram_bss")));   // in the SDRAM (link.ld)
 static char     cwd[13];                    // the folder shown ("": /APPS itself)
 static unsigned napps, sel, top, img_sel;
 static bool     music_on = true;            // LAST.TXT
@@ -107,8 +111,8 @@ static FATFS    fs;
 static usb_hid_t usb[2];
 static uint32_t probe_buf[128];
 
-// Linker symbols (link.ld): the largest image, the loader block
-extern char _app_max[], _loader_start[], _loader_end[];
+// Linker symbols (link.ld): the largest image
+extern char _app_max[];
 
 //==========================================================
 // TEXT AND DRAWING (CPU, 8 bpp, x a multiple of 4)
@@ -142,8 +146,16 @@ extern char _app_max[], _loader_start[], _loader_end[];
 #define PREV_H      96u
 #define PREV_X      (SCR_W - LIST_X - PREV_W)
 #define PREV_Y      LIST_Y
-#define ROW_W       (PREV_X - 2u * PAD - 8u - LIST_X)
+#define LIST_W      (PREV_X - 2u * PAD - 8u - LIST_X)
+// The scroll bar right of the rows, in the list's panel: a track with an
+// arrow at each end (lit while entries are hidden that way) and a handle;
+// the position ("7/11") under the preview, level with the list's bottom
+#define SB_W        4u
+#define SB_X        (LIST_X + LIST_W - SB_W - 1u)
+#define SB_ARROW    8u                      // an arrow and its gap
+#define ROW_W       (SB_X - 6u - LIST_X)
 #define ROW_TITLE   ((ROW_W - 16u) / FONT_W - 8u)
+#define POS_Y       (LIST_Y + LIST_ROWS * ROW_H + PAD - FONT_H - 4u)
 #define BIG_X       (LIST_X - PAD)
 #define BIG_Y       (LIST_Y - PAD)
 #define BIG_W       (SCR_W - 2u * BIG_X)
@@ -358,6 +370,9 @@ static void draw_row(unsigned i)
     text(LIST_X + ROW_W - 8u - (n + 3u) * FONT_W, y + 1u, kb, C_DIM, bg, 10u);
 }
 
+static void  draw_pos(void);
+static char *add_num(char *d, uint32_t v);
+
 // The description, on a panel as wide as it
 static void draw_desc(void)
 {
@@ -369,6 +384,45 @@ static void draw_desc(void)
         gfx_glass(GL_DESC, LIST_X - PAD, DESC_Y - 4u, n * FONT_W + 2u * PAD, FONT_H + 8u);
         text(LIST_X, DESC_Y, apps[sel].desc, C_ACCENT, C_PANEL, n);
     }
+    draw_pos();
+}
+
+// A triangle 7 pixels wide, 4 high, its tip up or down, on column cx
+static void arrow(unsigned cx, unsigned y, bool up, uint8_t c)
+{
+    for (unsigned r = 0; r < 4u; r++)
+        rect(cx - r, y + (up ? r : 3u - r), 2u * r + 1u, 1u, c);
+}
+
+// The scroll bar: the handle as long as the share of the list shown
+static void draw_scroll(void)
+{
+    const unsigned ty = LIST_Y + SB_ARROW, th = LIST_ROWS * ROW_H - 2u * SB_ARROW;
+    unsigned hh = th, hy = ty;
+    if (napps > LIST_ROWS) {
+        hh = th * LIST_ROWS / napps;
+        if (hh < 10u)
+            hh = 10u;
+        hy = ty + (th - hh) * top / (napps - LIST_ROWS);
+    }
+    arrow(SB_X + 1u, LIST_Y + 1u, true, top ? C_DIM : C_EDGE);
+    arrow(SB_X + 1u, LIST_Y + LIST_ROWS * ROW_H - 5u, false, (top + LIST_ROWS < napps) ? C_DIM : C_EDGE);
+    rect(SB_X, ty, SB_W, th, C_EDGE);
+    rect(SB_X, hy, SB_W, hh, C_ACCENT);
+}
+
+// The selection's position, right-aligned under the preview
+static void draw_pos(void)
+{
+    char s[8], *d = s;
+    d = add_num(d, sel + 1u);
+    *d++ = '/';
+    d = add_num(d, napps);
+    *d = '\0';
+    const unsigned n = (unsigned) (d - s), x = PREV_X + PREV_W - n * FONT_W;
+    gfx_glass_off(GL_POS);
+    gfx_glass(GL_POS, x - PAD, POS_Y - 4u, n * FONT_W + 2u * PAD, FONT_H + 8u);
+    text(x, POS_Y, s, C_DIM, C_PANEL, n);
 }
 
 // The preview panel: the entry's APP.IMG, or blobs in a colour of its own
@@ -472,9 +526,10 @@ static void draw_preview(unsigned i)
 static void draw_list(void)
 {
     gfx_glass_off(GL_BIG);
-    gfx_glass(GL_LIST, LIST_X - PAD, LIST_Y - PAD, ROW_W + 2u * PAD, LIST_ROWS * ROW_H + 2u * PAD);
+    gfx_glass(GL_LIST, LIST_X - PAD, LIST_Y - PAD, LIST_W + 2u * PAD, LIST_ROWS * ROW_H + 2u * PAD);
     for (unsigned i = top; i < napps && i < top + LIST_ROWS; i++)
         draw_row(i);
+    draw_scroll();
     draw_desc();
 }
 
@@ -484,6 +539,7 @@ static void draw_big(void)
     gfx_glass_off(GL_LIST);
     gfx_glass_off(GL_PREV);
     gfx_glass_off(GL_DESC);
+    gfx_glass_off(GL_POS);
     gfx_glass(GL_BIG, BIG_X, BIG_Y, BIG_W, BIG_H);
 }
 
@@ -495,6 +551,7 @@ static void draw_loading(const char *title)
     gfx_glass_off(GL_LIST);
     gfx_glass_off(GL_PREV);
     gfx_glass_off(GL_DESC);
+    gfx_glass_off(GL_POS);
     gfx_glass(GL_BIG, LOAD_X, MSG_Y - 14u, LOAD_W, BAR_Y + 10u + 14u - (MSG_Y - 14u));
     text(LOAD_TX, MSG_Y, "Loading", C_LOAD_TEXT, C_PANEL, 36u);
     text(LOAD_TX, MSG_Y + ROW_H, title, C_LOAD_TEXT, C_PANEL, 36u);
@@ -804,6 +861,9 @@ static int launch(const app_t *a, FRESULT *fr)
     puts_tty("boot_menu: start ");
     puts_tty(a->dir);
     puts_tty("\n");
+#ifdef SIM_PERF
+    trace_mark = 0x80000002u;           // the bench's "launch" event: here to the jump (stub.S)
+#endif
     // A jump to hyperspace, then the screen fades out with the confirm
     // sound, but for the title and the empty progress bar (draw_loading);
     // the stars erased, then a quiet board: the audio stopped, the GPU idle,
@@ -832,11 +892,16 @@ static int launch(const app_t *a, FRESULT *fr)
 // INPUT
 //==========================================================
 
-enum { IN_NONE, IN_UP, IN_DOWN, IN_NEXT, IN_RUN, IN_JUMP, IN_INFO, IN_BACK, IN_MUSIC, IN_OUTPUT, IN_VOL_DOWN, IN_VOL_UP };
+enum { IN_NONE, IN_UP, IN_DOWN, IN_PAGE_UP, IN_PAGE_DOWN, IN_HOME, IN_END, IN_NEXT, IN_RUN, IN_JUMP, IN_INFO, IN_BACK, IN_MUSIC, IN_OUTPUT, IN_VOL_DOWN, IN_VOL_UP };
 
 // Gamepad buttons; the keyboard keys map onto them
 #define PAD_UP     USB_BTN_UP
 #define PAD_DOWN   USB_BTN_DOWN
+#define PAD_PG_UP  USB_BTN_LEFT
+#define PAD_PG_DN  USB_BTN_RIGHT
+#define PAD_HOME   (1u << 30)               // keyboard only
+#define PAD_END    (1u << 31)
+#define PAD_MOVE   (PAD_UP | PAD_DOWN | PAD_PG_UP | PAD_PG_DN)
 #define PAD_RUN    (USB_BTN_A | USB_BTN_START)
 #define PAD_MUSIC  USB_BTN_Y
 #define PAD_OUTPUT USB_BTN_X
@@ -844,10 +909,11 @@ enum { IN_NONE, IN_UP, IN_DOWN, IN_NEXT, IN_RUN, IN_JUMP, IN_INFO, IN_BACK, IN_M
 #define PAD_VOL_UP USB_BTN_R
 #define PAD_INFO   USB_BTN_SELECT
 #define PAD_BACK   USB_BTN_B
-#define PAD_ALL    (PAD_UP | PAD_DOWN | PAD_RUN | PAD_MUSIC | PAD_OUTPUT | PAD_VOL_DN | PAD_VOL_UP | PAD_INFO | PAD_BACK)
+#define PAD_ALL    (PAD_MOVE | PAD_RUN | PAD_MUSIC | PAD_OUTPUT | PAD_VOL_DN | PAD_VOL_UP | PAD_INFO | PAD_BACK)
 
-static uint32_t pad_q, rep_t, key1_t0;
+static uint32_t pad_q, rep_t, hold_t0, key1_t0;
 static bool     key1_q, key1_used;
+static bool     in_repeat;                  // the move returned is an auto-repeat
 static uint64_t ch_down, ch_q;              // keyboard letters and digits down: A..Z, 1..9, 0
 static char     jump_ch;                    // IN_JUMP: the letter or digit pressed
 
@@ -866,6 +932,10 @@ static uint32_t pad_read(void)
             for (unsigned j = 0; j < USB_HID_KEYS; j++) {
                 if (k[j] == 0x52u) b |= PAD_UP;                         // up arrow
                 if (k[j] == 0x51u) b |= PAD_DOWN;                       // down arrow
+                if (k[j] == 0x50u || k[j] == 0x4Bu) b |= PAD_PG_UP;     // left arrow, Page Up
+                if (k[j] == 0x4Fu || k[j] == 0x4Eu) b |= PAD_PG_DN;     // right arrow, Page Down
+                if (k[j] == 0x4Au) b |= PAD_HOME;                       // Home
+                if (k[j] == 0x4Du) b |= PAD_END;                        // End
                 if (k[j] == 0x28u || k[j] == 0x58u || k[j] == 0x2Cu)   // Enter, keypad Enter, Space
                     b |= USB_BTN_A;
                 if (k[j] == 0x3Au) b |= PAD_INFO;                       // F1
@@ -908,6 +978,11 @@ static void input_sync(void)
     key1_used = key1_q;
 }
 
+static int move_of(uint32_t b)
+{
+    return (b & PAD_UP) ? IN_UP : (b & PAD_DOWN) ? IN_DOWN : (b & PAD_PG_UP) ? IN_PAGE_UP : IN_PAGE_DOWN;
+}
+
 static int input(void)
 {
     const uint32_t now = ms_now(), b = pad_read(), press = b & ~pad_q;
@@ -919,12 +994,17 @@ static int input(void)
         r = (press & PAD_INFO) ? IN_INFO : IN_BACK;
     } else if (press & (PAD_MUSIC | PAD_OUTPUT | PAD_VOL_DN | PAD_VOL_UP)) {
         r = (press & PAD_MUSIC) ? IN_MUSIC : (press & PAD_OUTPUT) ? IN_OUTPUT : (press & PAD_VOL_DN) ? IN_VOL_DOWN : IN_VOL_UP;
-    } else if (press & (PAD_UP | PAD_DOWN)) {
-        r = (press & PAD_UP) ? IN_UP : IN_DOWN;
-        rep_t = now + REPEAT_MS;
-    } else if ((b & (PAD_UP | PAD_DOWN)) && (int32_t) (now - rep_t) >= 0) {
-        r = (b & PAD_UP) ? IN_UP : IN_DOWN;
-        rep_t = now + RATE_MS;
+    } else if (press & (PAD_HOME | PAD_END)) {
+        r = (press & PAD_HOME) ? IN_HOME : IN_END;
+    } else if (press & PAD_MOVE) {
+        r = move_of(press);
+        rep_t     = now + REPEAT_MS;
+        hold_t0   = now;
+        in_repeat = false;
+    } else if ((b & PAD_MOVE) && (int32_t) (now - rep_t) >= 0) {
+        r = move_of(b);
+        rep_t     = now + ((now - hold_t0 >= FAST_MS) ? RATE_FAST_MS : RATE_MS);
+        in_repeat = true;
     }
     pad_q = b;
 
@@ -1144,17 +1224,17 @@ static void info_page(void)
     info_line(4, "Clock", l);
     d = add(l, "program ");
     d = add_num(d, BOARD_ROM_SIZE / 1024u);
-    d = add(d, " KB, data ");
+    d = add(d, " KB, scratch ");
     d = add_num(d, BOARD_SRAM_SIZE / 1024u);
-    d = add(d, " KB, video ");
+    d = add(d, " KB, SDRAM ");
+    d = add_num(d, BOARD_SDRAM_SIZE / (1024u * 1024u));
+    d = add(d, " MB, video ");
     d = add_num(d, BOARD_VRAM_WORDS / 256u);
     add(d, " KB");
     info_line(5, "Memory", l);
     add(add(l, BOARD_HDMI() ? "HDMI 720 x 480, " : "RGB panel 480 x 272, "), "8 bpp");
     info_line(6, "Display", l);
-    d = add(l, __DATE__ " " __TIME__ ", loader ");
-    d = add_num(d, (uint32_t) (_loader_end - _loader_start));
-    add(d, " bytes");
+    add(l, __DATE__ " " __TIME__);
     info_line(7, "Menu", l);
     d = add_num(l, (fs.n_fatent - 2u) * fs.csize / 2048u);
     d = add(d, (fs.fs_type == FS_FAT32) ? " MB, FAT32, " : (fs.fs_type == FS_FAT16) ? " MB, FAT16, " : " MB, FAT12, ");
@@ -1222,8 +1302,18 @@ static void jump(char c)
     }
 }
 
+// 1: started by a program going back (startup.S _start_back), 0: by the boot loader
+uint32_t menu_from_program;
+
 int main(void)
 {
+#ifndef SIMULATION
+    // Back from a program: its picture blanked before the menu sets up its own
+    if (menu_from_program) {
+        (void) tang_video_init(&blns, &aclint);
+        tang_video_blank();
+    }
+#endif
     gfx_pal_init();
     demo_init();
     sdlink_init();
@@ -1234,16 +1324,19 @@ int main(void)
     usb_hid_init(&usb[0], BOARD_USB0_BASE);
     usb_hid_init(&usb[1], BOARD_USB1_BASE);
     blns_gpu_wait(&blns);
+    // Back from a program: straight to the list. Else the intro, after the
+    // monitor's lock: a monitor shows the picture first and plays the sound a
+    // few seconds later, so the link and a silent stream run before it starts
+    if (!menu_from_program) {
 #ifndef SIMULATION
-    // A monitor shows the picture first and plays the sound a few seconds
-    // later: the link and a silent stream run before the intro starts
-    if (BOARD_HDMI()) {
-        const uint32_t t0 = ms_now();
-        while (ms_now() - t0 < HDMI_LOCK_MS)
-            wait_frames(1u);
-    }
+        if (BOARD_HDMI()) {
+            const uint32_t t0 = ms_now();
+            while (ms_now() - t0 < HDMI_LOCK_MS)
+                wait_frames(1u);
+        }
 #endif
-    intro(any_input);
+        intro(any_input);
+    }
     synth_music(music_on);
     gfx_pal_init();
     draw_frame();
@@ -1307,10 +1400,15 @@ int main(void)
             if (img_sel != sel && ms_now() - sel_ms >= PREVIEW_MS && !lks_key_pressed(&lks, 1))
                 draw_preview(sel);
             int in = input();
-            if (in == IN_UP && sel > 0u)
-                choose(sel - 1u);
-            else if (in == IN_DOWN && sel + 1u < napps)
-                choose(sel + 1u);
+            // up / down wrap around on a press, a held one stops at the ends
+            if (in == IN_UP && (sel > 0u || (!in_repeat && napps > 1u)))
+                choose((sel > 0u) ? sel - 1u : napps - 1u);
+            else if (in == IN_DOWN && (sel + 1u < napps || (!in_repeat && napps > 1u)))
+                choose((sel + 1u < napps) ? sel + 1u : 0u);
+            else if ((in == IN_PAGE_UP || in == IN_HOME) && sel > 0u)
+                choose((in == IN_PAGE_UP && sel > LIST_ROWS) ? sel - LIST_ROWS : 0u);
+            else if ((in == IN_PAGE_DOWN || in == IN_END) && sel + 1u < napps)
+                choose((in == IN_PAGE_DOWN && sel + LIST_ROWS + 1u < napps) ? sel + LIST_ROWS : napps - 1u);
             else if (in == IN_NEXT)
                 choose((sel + 1u < napps) ? sel + 1u : 0u);
             else if (in == IN_JUMP)

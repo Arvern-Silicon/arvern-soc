@@ -1,7 +1,7 @@
 # demo_arvern_logo — the aRVern logo on Belenos
 
 The aRVern logo on the RGB panel, in a loop of six scenes, each showing a feature of the
-Belenos graphic controller. It uses the Belenos driver library (`arvern-belenos/sw`), the
+Belenos graphics controller. It uses the Belenos driver library (`arvern-belenos/sw`), the
 ACLINT driver and the board support (`../../bsp`).
 
 The display is 480 × 272 at 8 bpp, the size of the panel: two frames fill the VRAM back to
@@ -17,10 +17,11 @@ entry.
 | 5 sprites | 5 | small logos bounce over the gradient, plus a cyan "hologram" | GPU copies with a transparent colour from an off-screen sprite sheet in F1; an XOR raster-operation copy that erases itself. With the palette remap (`GPU_REMAP_EN`) the hologram is the same sheet through a table T[i] = i \| 0x80 (`REMAP SRC`), and each logo casts a translucent shadow: the sheet copied 6 pixels down and right with `REMAP DST`, the gradient under its shape 20 bands darker |
 | 6 credits | 6 | the aRVern core page, then the Belenos page, scroll in from below; the title screen follows | moving the refresh frame pointer one line per frame, no copy; between pages a full-frame GPU copy moves F1 into F0, so the next page can be drawn in F1 |
 
-**KEY[1]** skips to the next scene; **SW[0]** holds the current one.
+**KEY[1]** skips to the next scene.
+Select + Start on a USB gamepad: back to the boot menu.
 On the HDMI build, holding **KEY[1]** for a second also restarts the HDMI link; the
 link restarts on its own when a monitor comes back or selects this input
-([`../../lib/demo_kit/README.md`](../../lib/demo_kit/README.md)).
+([`../../lib/demo_kit/README.md`](https://arvern-silicon.com/docs/soc/demo_kit/)).
 
 The music ([`score.py`](score.py)) is one piece in E with a section per scene: the pad
 and a slow arpeggio (paint), the arpeggio in sixteenths with bass and drums (power-up),
@@ -56,7 +57,11 @@ make            # demo_arvern_logo.elf / .ihex
 make run        # load over the JTAG DTM (see the Makefile for UART / I2C)
 ```
 
-or build it into a bitstream: `synthesis/gowin/0_create_bitstream.sh demo_arvern_logo`.
+The demo is linked for the SDRAM (`link.ld`): `make run` loads it there over the
+debugger and starts it at its entry point. For the [boot menu](../boot_menu/README.md),
+put it on the microSD card with
+[`../boot_menu/tools/sd_install.py`](../boot_menu/tools/sd_install.py)
+(`sd_install.py demo_arvern_logo.elf /Volumes/<CARD> --name LOGO --in DEMOS`).
 
 The board-level simulation builds the firmware with `-DSIMULATION`: every scene is cut to
 a few frames and the loop runs once, then the LEDs show `0xA5`. The panel image is saved

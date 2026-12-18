@@ -4,21 +4,22 @@
 
 typedef uint8_t byte;
 
-/* VRAM layout (272 KB): the displayed frame A and the drawn frame B
- * (320 x 200, 64 KB apart), the page cache (16 slots of 4 KB; with
- * WOLF_STREAM_MUSIC the last two are the audio buffers, arv/audio.c), the
- * big-picture slot (64000 bytes), the two map planes (2 x 8 KB) */
+/* VRAM layout (272 KB): what the GPU reads. The displayed frame A and the
+ * drawn frame B (320 x 200, 64 KB apart), then the page cache to the end
+ * (36 slots of 4 KB). What only the core reads is in the SDRAM: the
+ * big-picture slot (64000 bytes), the two map planes (2 x 8 KB) and, with
+ * WOLF_STREAM_MUSIC, the audio buffers (arv/audio.c: the music ring and a
+ * buffer per effect channel, 8 KB). */
 #define VRAM_FRAME_A  0x00000u
 #define VRAM_FRAME_B  0x10000u
 #define VRAM_CACHE    0x20000u
+#define CACHE_SLOTS   ((int) ((BOARD_VRAM_WORDS * 4u - VRAM_CACHE) / 4096u))
+
+static byte     bigpic[64000] __attribute__((aligned(4)));
+static uint16_t maps[2][64 * 64];
 #ifdef WOLF_STREAM_MUSIC
-#define CACHE_SLOTS   14
-#define VRAM_MUSIC    (VRAM_CACHE + CACHE_SLOTS * 4096u)
-#else
-#define CACHE_SLOTS   16
+static uint8_t  audio_buffers[4096u + 4u * 1024u] __attribute__((aligned(4)));
 #endif
-#define VRAM_BIGPIC   (VRAM_CACHE + 16u * 4096u)
-#define VRAM_MAPS     (VRAM_BIGPIC + 64000u)
 
 byte *PM_CacheArena(int *nslots)
 {
@@ -29,19 +30,19 @@ byte *PM_CacheArena(int *nslots)
 #ifdef WOLF_STREAM_MUSIC
 uint8_t *arv_audio_buffers(void)
 {
-    return (uint8_t *) (BOARD_VRAM_BASE + VRAM_MUSIC);
+    return audio_buffers;
 }
 #endif
 
 byte *CA_GrBigSlot(int32_t *size)
 {
-    *size = 64000;
-    return (byte *) (BOARD_VRAM_BASE + VRAM_BIGPIC);
+    *size = sizeof(bigpic);
+    return bigpic;
 }
 
 uint16_t *CA_MapPlaneMem(int plane)
 {
-    return (uint16_t *) (BOARD_VRAM_BASE + VRAM_MAPS + (uint32_t) plane * 64u * 64u * 2u);
+    return maps[plane];
 }
 
 /* Unbuffered stdio: FatFs has its own sector buffer (no 1 KB heap buffer per file) */

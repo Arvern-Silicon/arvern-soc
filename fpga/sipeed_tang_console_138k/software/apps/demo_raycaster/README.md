@@ -1,7 +1,7 @@
 # demo_raycaster — a walk through the aRVern maze
 
 A first-person walk through a 16 × 16 maze in the style of the early first-person games,
-rendered by the aRVern core and the Belenos graphic controller on the RGB panel: drawn at
+rendered by the aRVern core and the Belenos graphics controller on the RGB panel: drawn at
 240 × 136, 8 bpp, double-buffered, and shown at the panel's 480 × 272 by the refresh's pixel
 doubling. The camera keeps the pixels square, so the wide panel gives a wide view (about 83°
 across).
@@ -9,21 +9,22 @@ Some walls carry the aRVern logo; aRVern logos float and spin in the corridors.
 
 ## Controls
 
-- **Autopilot** by default: it walks from cell centre to cell centre, goes on straight or
+- **Autopilot** throughout: it walks from cell centre to cell centre, goes on straight or
   takes a side way at random (back only from a dead end) and turns on the spot.
-- **SW[3]** walks forward, **SW[2]** turns left, **SW[1]** turns right; while any of them is
-  on the autopilot is off, and it resumes from the nearest cell centre.
-- **KEY[1]** turns around.
-- The **LEDs** show the CPU load: the share of each frame spent drawing, one LED per eighth.
+- **KEY[1]** turns around; the autopilot then walks on from there.
+- **Select + Start** on a USB gamepad: back to the boot menu.
+- The two **LEDs** show the CPU load, the share of each frame spent drawing: LED 0 lights
+  above about 1/16, LED 1 above about 3/16 (the low two bits of the demo kit's eight-step
+  load bar).
 
 ## How it is drawn
 
 | Part | How |
 |---|---|
-| Walls | for each of the 240 columns a ray walks the map cell by cell (DDA, fixed point: the core has no FPU); its perpendicular distance gives the slice height, where it hit the texture column |
+| Walls | for each of the 240 columns a ray walks the map cell by cell (DDA, fixed point: the core has no FPU); its perpendicular distance gives the slice height, and the hit position the texture column |
 | Wall pixels | one GPU `EXEC_TEXSPAN` per column: a vertical run that steps down the texture column, the distance shade added to every texel (`SHADE`); the textures sit in the VRAM between the two frames |
 | Floating logos | sorted far to near, clipped against the wall distances column by column; each visible column is one `EXEC_TEXSPAN` from the poster texture, its plate colour transparent |
-| Ceiling and floor | 32 bands each of two lines, a palette ramp: one GPU gradient fill each (`blns_gpu_gradient`, the colour + 1 every 2 lines) of up to 64 lines from the horizon (which sways with the steps: head bob), the ramp's end colour filled on beyond them: 2–4 fills a frame instead of 64 |
+| Ceiling and floor | 32 bands of two lines each, on a palette ramp: each is one GPU gradient fill (`blns_gpu_gradient`, the colour + 1 every 2 lines) of up to 64 lines from the horizon, which sways with the steps (head bob); beyond them the ramp's end colour is filled flat: 2–4 fills a frame instead of 64 |
 | Shading | 6 distance shades, north-south walls one shade darker: all in the palette (32 texture colours × 6 shades), free per pixel |
 | Animation | the circuit walls' traces use four colours along a diagonal pattern whose brightness rotates (light running along them); the posters' logo traces pulse; only palette entries change |
 | Minimap | see-through: one GPU FILL with the palette remap `DST` (`GPU_REMAP_EN`) over its area turns every pixel of the view under it into the same colour three shades darker (a ceiling or floor band twelve bands towards its dark end), through a 256-byte table after the textures; its walls, the logos and the player are drawn over it. Without the remap it sits on a dark plate. Its frame is one GPU rectangle outline (`blns_gpu_rect_outline_xy`), and the view is drawn in GPU lines from the player, clipped to the map: the field of view's two edges dashed (2 pixels on, 2 off: the line pattern), five cells deep across the walls, and the heading solid, up to the wall ahead |
@@ -50,7 +51,7 @@ GPU reads them.
 The music ([`score.py`](score.py)) is one tense loop in D minor for the walk: a low bass
 pulse, a dark pad, sparse bells in the echo, a heartbeat kick; its second half adds a
 counter-melody. The demo kit plays it on the sound output the boot menu
-selected ([`../../lib/demo_kit/README.md`](../../lib/demo_kit/README.md)).
+selected ([`../../lib/demo_kit/README.md`](https://arvern-silicon.com/docs/soc/demo_kit/)).
 
 ## Build and run
 
@@ -59,7 +60,11 @@ make            # demo_raycaster.elf / .ihex
 make run        # load over the JTAG DTM (see the Makefile for UART / I2C)
 ```
 
-or build it into a bitstream: `synthesis/gowin/0_create_bitstream.sh demo_raycaster`.
+The demo is linked for the SDRAM (`link.ld`): `make run` loads it there over the
+debugger and starts it at its entry point. For the [boot menu](../boot_menu/README.md),
+put it on the microSD card with
+[`../boot_menu/tools/sd_install.py`](../boot_menu/tools/sd_install.py)
+(`sd_install.py demo_raycaster.elf /Volumes/<CARD> --name RAYCAST --in DEMOS`).
 
 The board-level simulation (`-DSIMULATION`: 24 frames of autopilot, then the LEDs show
 `0xA5`) saves the panel image after every frame as `frame_log/fb_<n>.png`:

@@ -32,6 +32,9 @@ DRESULT disk_read (BYTE pdrv, BYTE* buff, LBA_t sector, UINT count);
 DRESULT disk_write (BYTE pdrv, const BYTE* buff, LBA_t sector, UINT count);
 DRESULT disk_ioctl (BYTE pdrv, BYTE cmd, void* buff);
 
+/* sd_diskio.c: reads repeated for a wrong data CRC-16, since the program started */
+uint32_t sd_disk_crc_retries (void);
+
 
 /* Disk Status Bits (DSTATUS) */
 

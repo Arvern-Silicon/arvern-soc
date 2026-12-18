@@ -9,6 +9,14 @@ set WITH_DC_ULTRA 1
 # Enable/Disable DFT insertion
 set WITH_DFT      1
 
+# Optimization mode (run_syn -opt):
+#   area   : timing first, then area recovery on the paths off the worst one (the default)
+#   timing : every failing path optimised (critical range = the clock period), no area recovery,
+#            so the paths still failing are the ones the logic depth limits
+set OPT_MODE area
+if {[info exists ::env(OPT_MODE)]} { set OPT_MODE $::env(OPT_MODE) }
+puts "INFO: optimization mode $OPT_MODE"
+
 
 #=============================================================================#
 #                           Read technology library                           #
@@ -52,6 +60,10 @@ set_fix_multiple_port_nets -all -buffer_constants
 # Configuration
 current_design $DESIGN_NAME
 uniquify
+
+if {$OPT_MODE == "timing"} {
+    set_critical_range [get_attribute [get_clocks free_clk] period] [current_design]
+}
 set_max_area  0.0
 set_flatten false
 set_structure true -timing true -boolean true
@@ -67,8 +79,10 @@ if {$WITH_DC_ULTRA} {
 	    compile_ultra       -no_autoungroup
     }
 
-    # Area optimization (run after compile)
-    optimize_netlist -area
+    # Area optimization (run after compile; not in the timing mode)
+    if {$OPT_MODE != "timing"} {
+        optimize_netlist -area
+    }
 
     # Check if timing met after area optimization
     if {[sizeof_collection [get_timing_paths -slack_lesser_than 0.0 -max_paths 1]] > 0} {

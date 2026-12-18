@@ -12,6 +12,7 @@
 // Shared layer of the Belenos demos (see demo_kit.h).
 //----------------------------------------------------------------------------
 #include "demo_kit.h"
+#include "demo_quit.h"
 #include "tang_board.h"
 #include "tang_video.h"
 
@@ -39,6 +40,9 @@ static bool     key_prev;
 
 demo_perf_t demo_perf[DEMO_SCENES_MAX];
 volatile uint32_t trace_mark;
+#ifdef SIM_PERF
+volatile uint32_t trace_wait;
+#endif
 bool        demo_meter_leds;
 
 static unsigned scene_cur;
@@ -49,6 +53,9 @@ static uint32_t win_busy, win_total;          // LED bar window
 static void meter_wait_begin(uint32_t *t_wait)
 {
     *t_wait = aclint_mtime_lo(&aclint);
+#ifdef SIM_PERF
+    trace_wait = 1u;
+#endif
 }
 
 static void meter_wait_end(uint32_t t_wait)
@@ -107,6 +114,20 @@ static void hdmi_watch(void)
         hdmi_restarts++;                // the driver placed the picture again
 }
 
+// Select + Start back to the boot menu, in the demos that link demo_quit.c
+// (demo_quit.h); here nothing, the boot menu's
+__attribute__((weak)) void demo_quit_poll(void (*finish)(void))
+{
+    (void) finish;
+}
+
+#ifndef SIMULATION
+static void gpu_finish(void)
+{
+    blns_gpu_wait(&blns);
+}
+#endif
+
 static void frame_wait(unsigned n)
 {
     uint32_t t;
@@ -119,6 +140,9 @@ static void frame_wait(unsigned n)
     meter_wait_end(t);
     trace_mark = ++frame_nr;
     hdmi_watch();
+#ifndef SIMULATION
+    demo_quit_poll(gpu_finish);
+#endif
 }
 
 //==========================================================
@@ -133,9 +157,20 @@ void wait_ms(uint32_t ms)
         ;
 }
 
+// Milliseconds since mtime 0, carried from 64-bit mtime deltas: they wrap at
+// 2^32 ms, not with mtime's low word (every 761 s), so ms_now() - t0 holds
+// across it. The 64-bit division runs only after a gap of over 761 s.
 uint32_t ms_now(void)
 {
-    return aclint_mtime_lo(&aclint) / (BOARD_TIME_HZ / 1000u);
+    static uint64_t tick_q;
+    static uint32_t ms_q;
+    const uint32_t  per = BOARD_TIME_HZ / 1000u;
+    const uint64_t  d   = aclint_mtime_read(&aclint) - tick_q;
+    const uint32_t  ms  = (d >> 32) ? (uint32_t) (d / per) : (uint32_t) d / per;
+
+    tick_q += (uint64_t) ms * per;
+    ms_q   += ms;
+    return ms_q;
 }
 
 void wait_frames(unsigned n)
@@ -152,6 +187,9 @@ void wait_fence_frame(uint32_t tag)
     meter_wait_end(t);
     trace_mark = ++frame_nr;
     hdmi_watch();
+#ifndef SIMULATION
+    demo_quit_poll(gpu_finish);
+#endif
 }
 
 //==========================================================

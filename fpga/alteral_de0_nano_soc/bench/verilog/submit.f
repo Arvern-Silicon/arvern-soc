@@ -31,6 +31,11 @@ cyclonev_io.v
 ../../../../../arvern-belenos/bench/verilog/probes_gpu.v
 ../../../../../arvern-belenos/bench/verilog/ili9341_8080_model.v
 vscreen.v
+ad7843_model.v
+i2c_pcf8523_model.v
+i2c_bme688_model.v
+spi_mb85rs_model.v
+ow_ds18b20_model.v
 tb_arvern_fpga.v
 
 //=============================================================================

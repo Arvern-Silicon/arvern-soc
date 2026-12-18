@@ -68,6 +68,13 @@ localparam        TB_PMEM_APH = `TB_PMEM_B_APH_REG;
 `else
 localparam        TB_PMEM_APH = 1;
 `endif
+// SDRAM behind the I/D caches (define TB_SDRAM_UNCACHED: the uncached AHB
+// ports instead)
+`ifdef TB_SDRAM_UNCACHED
+localparam        TB_CACHE = 0;
+`else
+localparam        TB_CACHE = 1;
+`endif
 // Panel build on its own pixel clock, as the board's (define TB_LCD_PCLK_SYS:
 // the panel timing on clk_sys instead)
 `ifdef TB_LCD_PCLK_SYS
@@ -102,6 +109,33 @@ wire              SD_DAT3;
 wire              SD_CMD;
 wire              SD_DAT0;
 wire              SD_DET;
+
+// SDRAM0 header: the Sipeed SDRAM module (two W9825G6KH-6, sdram_model of
+// arv_sdram_controller's bench). Chip 0 takes SDRAM_CS_N, chip 1 its inverse
+// (the module's 74LVC1G04); CKE is tied high on the module, the models take
+// the controller's CKE flop so that their checks start with its power-on
+// reset. The SDRAM clock reaches the devices TB_SDRAM_CLK_DLY late (its
+// output pad and the trace, lumped). The read data's way back is lumped into
+// the models' output times (TB_SDRAM_RD_DLY added to tAC, tOH, tLZ, tHZ):
+// 4.4 ns, so that RD_LAT 2 reads right with the SDRAM clock 13 VCO steps late
+// and not 14, as on the board.
+wire              SDRAM_CLK;
+wire              SDRAM_CS_N;
+wire              SDRAM_RAS_N;
+wire              SDRAM_CAS_N;
+wire              SDRAM_WE_N;
+wire        [1:0] SDRAM_BA;
+wire       [12:0] SDRAM_A;
+wire        [1:0] SDRAM_DQM;
+wire       [15:0] SDRAM_DQ;
+`ifndef TB_SDRAM_CLK_DLY
+ `define TB_SDRAM_CLK_DLY 2.5
+`endif
+`ifndef TB_SDRAM_RD_DLY
+ `define TB_SDRAM_RD_DLY 4.4
+`endif
+wire              sdram_clk_dev;
+assign #(`TB_SDRAM_CLK_DLY) sdram_clk_dev = SDRAM_CLK;
 
 // UART to the BL616
 reg               UART_RXD;
@@ -139,6 +173,10 @@ initial
      #600 KEY[0] = 1'b1;
   end
 
+
+`ifdef TB_PARK_YIELD
+initial $fatal(1, "TB_PARK_YIELD is retired: every LATE D-cache yields parked stores (FEAT.PY_EN)");
+`endif
 
 //
 // Global initialization
@@ -209,7 +247,60 @@ rgb_panel_model #(.W(PANEL_W), .H(PANEL_H)) panel (
 
 assign LED = dut.periph0_led;
 
-arvern_fpga #(.BOARD_HDMI(TB_HDMI), .PMEM_B_APH_REG(TB_PMEM_APH), .BOARD_LCD_PCLK_SEP(TB_LCD_PSEP)) dut (
+arvern_fpga #(.BOARD_HDMI(TB_HDMI), .PMEM_B_APH_REG(TB_PMEM_APH), .BOARD_LCD_PCLK_SEP(TB_LCD_PSEP),
+              .SDRAM_CACHE_EN(TB_CACHE)
+`ifdef TB_SDRAM_NR_CS
+            , .SDRAM_NR_CS(`TB_SDRAM_NR_CS)
+`endif
+`ifdef TB_SDRAM_RD_LAT
+            , .SDRAM_RD_LAT(`TB_SDRAM_RD_LAT)
+`endif
+`ifdef TB_IC_KB
+            , .SDRAM_IC_KB(`TB_IC_KB)
+`endif
+`ifdef TB_DC_KB
+            , .SDRAM_DC_KB(`TB_DC_KB)
+`endif
+`ifdef TB_WAYS
+            , .SDRAM_IC_WAYS(`TB_WAYS), .SDRAM_DC_WAYS(`TB_WAYS)
+`endif
+`ifdef TB_LINE_WORDS
+            , .SDRAM_IC_LINE_WORDS(`TB_LINE_WORDS), .SDRAM_DC_LINE_WORDS(`TB_LINE_WORDS)
+`endif
+`ifdef TB_IC_WAYS
+            , .SDRAM_IC_WAYS(`TB_IC_WAYS)
+`endif
+`ifdef TB_DC_WAYS
+            , .SDRAM_DC_WAYS(`TB_DC_WAYS)
+`endif
+`ifdef TB_IC_LINE_WORDS
+            , .SDRAM_IC_LINE_WORDS(`TB_IC_LINE_WORDS)
+`endif
+`ifdef TB_DC_LINE_WORDS
+            , .SDRAM_DC_LINE_WORDS(`TB_DC_LINE_WORDS)
+`endif
+`ifdef TB_IC_PF
+            , .SDRAM_IC_PF(1)
+`endif
+`ifdef TB_DC_PF
+            , .SDRAM_DC_PF(1)
+`endif
+`ifdef TB_IC_HIT
+            , .SDRAM_IC_HIT(`TB_IC_HIT)
+`endif
+`ifdef TB_DC_HIT
+            , .SDRAM_DC_HIT(`TB_DC_HIT)
+`endif
+`ifdef TB_RD_DELAY
+            , .SDRAM_RD_DELAY(`TB_RD_DELAY)
+`endif
+`ifdef TB_DADDR_KEEP
+            , .SDRAM_DADDR_KEEP(1)
+`endif
+`ifdef TB_DC_WB
+            , .SDRAM_DC_WB(1)
+`endif
+             ) dut (
 
      // USER CLOCK
      .SYS_CLK         ( SYS_CLK         ),
@@ -239,6 +330,17 @@ arvern_fpga #(.BOARD_HDMI(TB_HDMI), .PMEM_B_APH_REG(TB_PMEM_APH), .BOARD_LCD_PCL
 
      // SDRAM1 HEADER: DEBUG TRANSPORT
      .SDRAM1          ( SDRAM1          ),
+
+     // SDRAM0 HEADER: SDRAM MODULE
+     .SDRAM_CLK       ( SDRAM_CLK       ),
+     .SDRAM_CS_N      ( SDRAM_CS_N      ),
+     .SDRAM_RAS_N     ( SDRAM_RAS_N     ),
+     .SDRAM_CAS_N     ( SDRAM_CAS_N     ),
+     .SDRAM_WE_N      ( SDRAM_WE_N      ),
+     .SDRAM_BA        ( SDRAM_BA        ),
+     .SDRAM_A         ( SDRAM_A         ),
+     .SDRAM_DQM       ( SDRAM_DQM       ),
+     .SDRAM_DQ        ( SDRAM_DQ        ),
      // USB-A J15 / J16
      .USB1_DP         ( USB1_DP         ),
      .USB1_DM         ( USB1_DM         ),
@@ -269,6 +371,51 @@ arvern_fpga #(.BOARD_HDMI(TB_HDMI), .PMEM_B_APH_REG(TB_PMEM_APH), .BOARD_LCD_PCL
      .UART_RXD        ( UART_RXD        ),
      .UART_TXD        ( UART_TXD        )
 );
+
+
+//
+// SDRAM module: two chips on one bus (timings in clock cycles of 29.54 ns, as
+// the controller's, see sdram_mem_system.v; read and input timing of the -6
+// grade at CL 2). Each array holds the whole chip (32 MB, 1 << 24 halfwords),
+// indexed {bank, row, column}. sdram_cs<n>.mem (run/run, bin/sdram_image.py)
+// is the program image's part in the SDRAM, loaded as the boot menu would
+// have done.
+//----------------------------------
+`define TB_CACHE_CNT(c, n) dut.ahb_bus_system_inst.sdram_mem_inst.g_cache.c.u_apb.g_cnt[n].g_c.u_cnt.q_o
+`define TB_SDRAM_MODEL(name, csn)                                              \
+sdram_model #(.ROW_W(13), .COL_W(9), .MEM_AW(24),                               \
+              .T_RCD(1), .T_RP(1), .T_RC(3), .T_RAS(2), .T_RRD(2), .T_WR(2),    \
+              .T_RFC(3), .T_MRD(2), .INIT_MIN(6700), .REFI_MAX(300),            \
+              .TAC(6.0 + `TB_SDRAM_RD_DLY), .TOH(3.0 + `TB_SDRAM_RD_DLY),          \
+              .TLZ(1.0 + `TB_SDRAM_RD_DLY), .THZ(6.0 + `TB_SDRAM_RD_DLY),          \
+              .TIS(1.5), .TIH(0.8))                                             \
+  name (                                                                       \
+     .clk_i    ( sdram_clk_dev               ),                                \
+     .cke_i    ( dut.sdram_cke               ),                                \
+     .cs_n_i   ( csn                         ),                                \
+     .ras_n_i  ( SDRAM_RAS_N                 ),                                \
+     .cas_n_i  ( SDRAM_CAS_N                 ),                                \
+     .we_n_i   ( SDRAM_WE_N                  ),                                \
+     .ba_i     ( SDRAM_BA                    ),                                \
+     .a_i      ( SDRAM_A                     ),                                \
+     .dqm_i    ( SDRAM_DQM                   ),                                \
+     .dq_io    ( SDRAM_DQ                    ),                                \
+     .ctl_oe_i ( dut.sdram_dq_oe[0]          ));
+
+`TB_SDRAM_MODEL(sdram0,  SDRAM_CS_N)
+`TB_SDRAM_MODEL(sdram1, ~SDRAM_CS_N)
+
+initial
+  begin
+     $readmemh("sdram_cs0.mem", sdram0.mem);
+     $readmemh("sdram_cs1.mem", sdram1.mem);
+  end
+
+// Model errors fail the test (end of simulation below)
+function integer sdram_errors;
+  input dummy;
+  sdram_errors = sdram0.errors + sdram1.errors;
+endfunction
 
 
 //
@@ -333,6 +480,12 @@ probes_instructions probes_instructions ();
 probes_cpu          probes_cpu();
 probes_cpu_alt      probes_cpu_alt();
 probes_gpu          probes_gpu();                  // Belenos GPU trace (slipstream.log), cycles as asphalt.log
+perf_marks          perf();                        // frame / event cycles on the firmware's trace_mark (perf.csv)
+sim_ckpt            ckpt();                        // the firmware's control block and memory checkpoints (+sim_cfg)
+`ifndef TB_SDRAM_UNCACHED
+fill_monitor        fills();                       // the caches' read latency at the controller (FILLSTAT)
+cache_perf          cperf();                       // per-frame cache statistics (cache_perf.csv)
+`endif
 
 
 //
@@ -362,6 +515,22 @@ initial
 // End of simulation
 //----------------------------------------
 
+// TB_STOP_MS: end the run there (after a trace window), whatever the
+// stimulus's own limit; the reports are printed as at the end of a run
+`ifdef TB_STOP_MS
+initial
+  begin
+     #(`TB_STOP_MS * 64'd1000000);
+     $display("Stopped at TB_STOP_MS");
+`ifndef NOTRACE
+     probes_instructions.trace_flush_and_close;
+`endif
+     perf.summary;
+     cache_stats;
+     $finish;
+  end
+`endif
+
 initial // Timeout
   begin
    `ifdef NO_TIMEOUT
@@ -383,6 +552,8 @@ initial // Timeout
        $display("|               SIMULATION FAILED               |");
        $display("|              (simulation Timeout)             |");
        $display(" ===============================================");
+       perf.summary;
+       cache_stats;
        $finish;
    `endif
   end
@@ -433,6 +604,7 @@ initial // Normal end of test
      probes_instructions.trace_flush_and_close;
 `endif
      probes_gpu.close;
+     perf.summary;
 
      if ((usb_dev0_err != 0) || (usb_dev1_err != 0))
        begin
@@ -441,8 +613,12 @@ initial // Normal end of test
           if (usb_dev1_err != 0) usb_dev1.dump_summary;
        end
 
+     if (sdram_errors(0) != 0)
+       $display("ERROR: SDRAM model checks: %0d on chip 0, %0d on chip 1", sdram0.errors, sdram1.errors);
+     cache_stats;
+
      $display(" ===============================================");
-     if ((error!=0) || (panel.errors!=0) || (usb_dev0_err != 0) || (usb_dev1_err != 0))
+     if ((error!=0) || (panel.errors!=0) || (usb_dev0_err != 0) || (usb_dev1_err != 0) || (sdram_errors(0) != 0))
        begin
           $display("|               SIMULATION FAILED               |");
           $display("|     (some verilog stimulus checks failed)     |");
@@ -460,6 +636,36 @@ initial // Normal end of test
 //
 // Tasks Definition
 //------------------------------
+
+   // The caches' counters (APB CNT_ACC, CNT_MISS, CNT_FILL_CYC,
+   // CNT_WBUF_STALL), read at the end: "CACHESTAT" for the regression; the
+   // I-cache's discarded fetches (its HPM_SEL 3 event) counted here
+`ifndef TB_SDRAM_UNCACHED
+   integer ic_discards = 0;
+   always @(posedge dut.clk_sys)
+     if (dut.ahb_bus_system_inst.sdram_mem_inst.g_cache.u_icache.u_core.ev_o[3] === 1'b1)
+       ic_discards = ic_discards + 1;
+`endif
+   task cache_stats;
+`ifndef TB_SDRAM_UNCACHED
+      reg [31:0] ia, im, ifc, da, dm, dfc, dws;
+      begin
+         ia  = `TB_CACHE_CNT(u_icache, 0);
+         im  = `TB_CACHE_CNT(u_icache, 1);
+         ifc = `TB_CACHE_CNT(u_icache, 2);
+         da  = `TB_CACHE_CNT(u_dcache, 0);
+         dm  = `TB_CACHE_CNT(u_dcache, 1);
+         dfc = `TB_CACHE_CNT(u_dcache, 2);
+         dws = `TB_CACHE_CNT(u_dcache, 3);
+         fills.summary;
+         $display("CACHESTAT: I acc=%0d miss=%0d rd_stall=%0d discard=%0d hit=%0.2f%% | D acc=%0d miss=%0d rd_stall=%0d wbuf_stall=%0d hit=%0.2f%%",
+                  ia, im, ifc, ic_discards, (ia != 0) ? 100.0 * (ia - im) / ia : 0.0,
+                  da, dm, dfc, dws, (da != 0) ? 100.0 * (da - dm) / da : 0.0);
+      end
+`else
+      begin end
+`endif
+   endtask
 
    task tb_error;
       input [65*8:0] error_string;

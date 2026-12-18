@@ -12,7 +12,8 @@ them and cross each other.
 | 3 wake | 3 | a source moving round the pool |
 
 The logo's circuit traces cycle through palette rotation (`LUT_ROT`). **KEY[1]** skips to
-the next scene; **SW[0]** holds the current one; **SW[2]** shows the CPU load on the LEDs.
+the next scene.
+Select + Start on a USB gamepad: back to the boot menu.
 
 ## How it is drawn
 
@@ -44,7 +45,7 @@ The music ([`score.py`](score.py)), calm, in F at 80 bpm, has a section per scen
 plucked pentatonic drops in the echo (rain), two arpeggios of three and four notes
 drifting in and out of phase like the sources' fringes (two sources), a flowing bass and
 a gentle melody (wake). The demo kit plays it on the sound output the boot menu
-selected ([`../../lib/demo_kit/README.md`](../../lib/demo_kit/README.md)).
+selected ([`../../lib/demo_kit/README.md`](https://arvern-silicon.com/docs/soc/demo_kit/)).
 
 ## Build and run
 
@@ -53,9 +54,14 @@ make            # demo_water.elf / .ihex
 make run        # load over the JTAG DTM (see the Makefile for UART / I2C)
 ```
 
+The demo is linked for the SDRAM (`link.ld`): `make run` loads it there over the
+debugger and starts it at its entry point. For the [boot menu](../boot_menu/README.md),
+put it on the microSD card with
+[`../boot_menu/tools/sd_install.py`](../boot_menu/tools/sd_install.py).
+
 The board-level simulation (`-DSIMULATION`) runs the three scenes shortened, four steps a
-frame, then the LEDs show `0xA5`; its refresh gap is much shorter than on the board, so a
-frame may show part of the previous composition there.
+frame, then the LEDs show `0xA5`. Its refresh gap is much shorter than on the board, so a
+simulated frame may show part of the previous composition.
 
 ```
 cd ../../../sim/rtl_sim/run

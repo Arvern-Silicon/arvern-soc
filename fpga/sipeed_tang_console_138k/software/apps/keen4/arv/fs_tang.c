@@ -26,8 +26,9 @@
 #define NFILES 4
 
 struct arv_file {
-    FIL  f;
-    bool used;
+    FIL   f;
+    DWORD map[64];                              /* the cluster map of a file read (fast seek) */
+    bool  used;
 };
 
 static struct arv_file files[NFILES];
@@ -41,6 +42,12 @@ static FS_File open_mode(const char *name, BYTE mode)
                 if (r != FR_NO_FILE)
                     arv_printf("fs: open %s: error %d\n", name, (int) r);
                 return NULL;
+            }
+            if (mode == FA_READ) {              /* a seek then reads no FAT sector */
+                files[i].map[0] = sizeof(files[i].map) / sizeof(files[i].map[0]);
+                files[i].f.cltbl = files[i].map;
+                if (f_lseek(&files[i].f, CREATE_LINKMAP) != FR_OK)
+                    files[i].f.cltbl = NULL;    /* too fragmented for the map: the FAT is walked */
             }
             files[i].used = true;
             return &files[i];
@@ -117,6 +124,13 @@ char *FS_AdjustExtension(const char *filename)
 }
 
 void FS_Startup(void) {}
+
+/* remove() (a saved game that failed): newlib's _unlink would be the
+ * simulator's system call */
+__attribute__((used)) int _unlink(const char *name)
+{
+    return (f_unlink(name) == FR_OK) ? 0 : -1;
+}
 
 size_t FS_ReadInt8LE(void *ptr, size_t count, FS_File stream)   { return FS_Read(ptr, 1, count, stream); }
 size_t FS_ReadInt16LE(void *ptr, size_t count, FS_File stream)  { return FS_Read(ptr, 2, count, stream); }

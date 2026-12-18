@@ -20,7 +20,11 @@
 //                      low every lane, the clock lane included, sends 0, so
 //                      the sink sees the link go away and come back. en_i
 //                      comes from the register side: two pclk_i flops
-//                      synchronise it.
+//                      synchronise it. The serialisers' reset follows
+//                      rst_i through two fclk_i flops (the first set
+//                      asynchronously, the second on the falling edge), so
+//                      it releases on a falling fclk_i edge: a whole
+//                      fclk_i period to reach the OSER10s.
 //----------------------------------------------------------------------------
 module  hdmi_phy #(
     parameter         EN = 1                // 1 = serialisers present
@@ -38,6 +42,13 @@ module  hdmi_phy #(
 
 reg   [1:0] en_q;
 always @(posedge pclk_i) en_q <= {en_q[0], en_i};
+
+reg         rst_fr_q;
+reg         rst_ff_q;
+always @(posedge fclk_i or posedge rst_i)
+  if (rst_i) rst_fr_q <= 1'b1;
+  else       rst_fr_q <= 1'b0;
+always @(negedge fclk_i) rst_ff_q <= rst_fr_q;
 
 wire [39:0] sym = {10'b1111100000, tmds_i} & {40{en_q[1]}};  // lane 3 = clock
 wire  [3:0] ser;
@@ -60,7 +71,7 @@ generate
                 .D9    ( sym[gl*10 + 9]     ),
                 .PCLK  ( pclk_i             ),
                 .FCLK  ( fclk_i             ),
-                .RESET ( rst_i              )
+                .RESET ( rst_ff_q           )
             );
         end else begin : g_idle
             assign ser[gl] = 1'b0;
@@ -70,7 +81,7 @@ endgenerate
 
 generate
     if (EN == 0) begin : g_unused
-        wire [42:0] in_unused = {pclk_i, fclk_i, rst_i, sym};
+        wire [43:0] in_unused = {pclk_i, fclk_i, rst_i, rst_ff_q, sym};
     end
 endgenerate
 

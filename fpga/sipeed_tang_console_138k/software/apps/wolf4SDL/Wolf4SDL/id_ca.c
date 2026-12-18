@@ -593,7 +593,7 @@ void CAL_SetupMapFile (void)
 //
     for (i=0;i<MAPPLANES_LOADED;i++)
 #ifdef WOLF_PLATFORM_MAPS
-        mapsegs[i] = CA_MapPlaneMem (i);            // the platform's memory (VRAM on the target)
+        mapsegs[i] = CA_MapPlaneMem (i);            // the platform's memory
 #else
         mapsegs[i] = SafeMalloc(MAPAREA * sizeof(*mapsegs[i]));
 #endif
@@ -1003,7 +1003,7 @@ void CA_CacheGrChunks (FILE *grfile)
 =============================================================================
 
  Graphics cache: chunks are read and expanded on demand. Chunks from
- GR_BIG_MIN bytes go to one VRAM slot (CA_GrBigSlot, the platform's): one
+ GR_BIG_MIN bytes go to one big slot (CA_GrBigSlot, the platform's): one
  picture from its start, one extern (text, demo) at its end, sharing it while
  they fit together. The others go to the heap within GR_HEAP_BUDGET bytes, least
  recently used freed first. Fonts stay, outside the budget; CA_LockGrChunk keeps a chunk while it

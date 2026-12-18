@@ -113,6 +113,14 @@ set_false_path -from $LT24_DATA_PINS
 set_false_path -to   $LT24_DATA_PINS
 set_false_path -to   $LT24_CTRL_PINS
 
+# LT24 touch ADC (AD7843 on apb_spi and apb_gpio). DCLK, DIN and ADC_CS_N are
+# apb_spi registers and the serial clock is a divided data signal (a few hundred
+# kHz to 2 MHz); DOUT, BUSY and PENIRQ_N enter through two-stage synchronisers.
+set TOUCH_PINS     [get_ports {GPIO_0[0] GPIO_0[1] GPIO_0[2] GPIO_0[3] GPIO_0[4] GPIO_0[34]}]
+
+set_false_path -from $TOUCH_PINS
+set_false_path -to   $TOUCH_PINS
+
 # GPIO on GPIO_1[25:0] (header pins 1-28): outputs and output enables are
 # apb_gpio registers, inputs enter through its two-stage synchronisers. The pins
 # are listed one by one: GPIO_1[33:26] carry the DTM, including the TCK/TCKC
@@ -127,6 +135,9 @@ set_false_path -from $GPIO_PINS
 set_false_path -to   $GPIO_PINS
 
 # Arduino GPIO on ARDUINO_IO[15:0]: the second apb_gpio, same pad structure.
+# Its alternate functions, apb_i2c and apb_spi, drive the pads from registers;
+# the I2C lines enter through apb_i2c's synchronisers, and MISO is sampled
+# on an SCK edge that is a divided data signal (as on the touch ADC).
 set_false_path -from [get_ports {ARDUINO_IO[*]}]
 set_false_path -to   [get_ports {ARDUINO_IO[*]}]
 

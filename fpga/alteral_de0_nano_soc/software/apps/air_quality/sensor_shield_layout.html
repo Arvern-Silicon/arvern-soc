@@ -1,0 +1,1038 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sensor Shield Layout</title>
+<style>
+/* Layout: one reading column; the two board views side by side when wide, stacked when narrow. */
+:root {
+  --bg: #f3f6f5; --fg: #17211f; --muted: #56655f; --line: #d3ddd9; --card: #ffffff; --accent: #0f6b74;
+  --pcb: #12707c; --pcb-edge: #0b525b; --tin: #d7dcdf; --hole: #083238; --silk: #f4f7f6;
+  --fram: #2b2e33; --rtc: #2856c8; --bme: #1d1d22;
+  --n3v3: #d8342a; --ngnd: #111417; --nsda: #2f86ff; --nscl: #f0b400; --ndq: #24b04f; --nsqw: #a55be0; --nnc: #9aa3a8; --nspi: #e7e9ec;
+  --sans: system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f1514; --fg: #e3ebe8; --muted: #93a49e; --line: #26312e; --card: #151d1b; --accent: #5cc2cc; color-scheme: dark; } }
+:root[data-theme="dark"] { --bg: #0f1514; --fg: #e3ebe8; --muted: #93a49e; --line: #26312e; --card: #151d1b; --accent: #5cc2cc; color-scheme: dark; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.55 var(--sans); }
+.wrap { max-width: 1120px; margin: 0 auto; padding-block: 28px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 28px; }
+h1 { font-size: 1.75rem; line-height: 1.2; margin: 0; font-weight: 600; text-wrap: balance; }
+h2 { font-size: 1.15rem; margin: 0 0 10px; font-weight: 600; text-wrap: balance; }
+p { margin: 0; max-width: 68ch; }
+.lede { color: var(--muted); margin-top: 6px; }
+.key { display: grid; gap: 6px; margin: 0; padding-left: 1.1em; max-width: 72ch; }
+code, .mono { font-family: var(--mono); font-size: 0.92em; }
+.views { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+@media (max-width: 860px) { .views { grid-template-columns: 1fr; } }
+figure { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; min-width: 0; }
+figcaption { font-size: 0.85rem; color: var(--muted); margin-top: 8px; }
+figcaption b { color: var(--fg); font-weight: 600; }
+.board { width: 100%; height: auto; display: block; }
+.pcb { fill: var(--pcb); stroke: var(--pcb-edge); stroke-width: 0.4; }
+.rail { stroke: var(--silk); stroke-width: 0.25; opacity: .7; }
+.hole { fill: var(--hole); stroke: var(--tin); stroke-width: 0.35; }
+.holeE { fill: var(--hole); stroke: var(--n3v3); stroke-width: 0.45; }
+.pin { fill: #9aa3a8; stroke: var(--tin); stroke-width: 0.35; }
+.pad { fill: none; stroke: var(--tin); stroke-width: 0.3; }
+.pad.rm { stroke: var(--n3v3); stroke-dasharray: 0.6 0.4; }
+.pad.nofit { stroke-dasharray: 0.5 0.5; }
+.plab { font: 500 1.45px var(--mono); fill: var(--fg); }
+.plab.rmt { fill: var(--n3v3); text-decoration: line-through; }
+.part { stroke-width: 0.35; }
+.part.fram { fill: var(--fram); fill-opacity: .82; stroke: #c8ccd0; stroke-dasharray: 1 0.6; }
+.part.rtc { fill: var(--rtc); fill-opacity: .80; stroke: #9db6ff; }
+.part.bme { fill: var(--bme); fill-opacity: .82; stroke: #c9c9d4; }
+.part.scd { fill: #26282d; fill-opacity: .84; stroke: #e0b84a; }
+.part.ghost { fill-opacity: .14; stroke-dasharray: 0.8 0.6; }
+.pname { font: 600 2.2px var(--sans); fill: #ffffff; }
+.pname.gh { fill: var(--silk); opacity: .75; }
+.pinl { font: 500 1.15px var(--mono); fill: #ffffff; }
+.hint { font: 400 1.25px var(--mono); fill: #e6ecef; opacity: .85; }
+.cell { fill: none; stroke: #e6ecef; stroke-width: 0.25; stroke-dasharray: 0.6 0.5; opacity: .7; }
+.sensor { fill: #c9ccd2; }
+.ppin { stroke: #ffffff; stroke-width: 0.25; }
+.n-3V3 { fill: var(--n3v3); stroke: var(--n3v3); } .n-GND { fill: var(--ngnd); stroke: var(--ngnd); }
+.n-SDA { fill: var(--nsda); stroke: var(--nsda); } .n-SCL { fill: var(--nscl); stroke: var(--nscl); }
+.n-DQ { fill: var(--ndq); stroke: var(--ndq); } .n-SQW { fill: var(--nsqw); stroke: var(--nsqw); }
+.n-nc, .n-WP, .n-HOLD { fill: var(--nnc); stroke: var(--nnc); }
+.n-SCK, .n-MISO, .n-MOSI, .n-CS { fill: #f2f2f2; stroke: #f2f2f2; }
+circle.ppin { stroke: #ffffff; }
+.w { stroke-width: 0.55; stroke-linecap: round; fill: none; }
+.w.br { stroke-width: 1.1; }
+.w.dim { opacity: .28; }
+.pw { stroke-width: 0.6; stroke-linecap: round; fill: none; }
+.lead { stroke: #c9ced2; stroke-width: 0.3; }
+.res { fill: #d9b98a; stroke: #7a5a2a; stroke-width: 0.2; }
+.joint { fill: #c9ced2; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.85rem; color: var(--muted); margin-top: 8px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { display: inline-block; width: 18px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.sw.n-3V3 { background: var(--n3v3); } .sw.n-GND { background: var(--ngnd); outline: 1px solid var(--muted); }
+.sw.n-SDA { background: var(--nsda); } .sw.n-SCL { background: var(--nscl); } .sw.n-DQ { background: var(--ndq); }
+.sw.rm { height: 10px; width: 10px; border: 1.5px dashed var(--n3v3); background: none; border-radius: 3px; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+.cols > section { min-width: 0; }
+.tbl { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+th, td { text-align: left; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; font-size: 0.78rem; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+td.num { font-variant-numeric: tabular-nums; text-align: right; font-family: var(--mono); }
+td .mono, td code { white-space: nowrap; }
+.chg { color: var(--accent); font-weight: 600; }
+ol.steps { margin: 0; padding-left: 1.3em; display: grid; gap: 8px; max-width: 74ch; }
+ul.plain { margin: 0; padding-left: 1.1em; display: grid; gap: 6px; max-width: 74ch; }
+.note { font-size: 0.85rem; color: var(--muted); max-width: 74ch; }
+
+.plab.use { fill: var(--accent); font-weight: 600; }
+.sw.n-SQW { background: var(--nsqw); } .sw.n-SCK, .sw.n-MISO, .sw.n-MOSI, .sw.n-CS { background: var(--muted); }
+td:has(> .sw) { white-space: nowrap; }
+.w.n-SCK, .w.n-MISO, .w.n-MOSI, .w.n-CS { stroke: var(--nspi); }
+.hint.dk, .pinl.dk { fill: var(--fg); }
+</style>
+
+<div class="wrap">
+<header>
+  <h1>Sensor Shield Layout</h1>
+  <p class="lede">Arduino Proto Shield Rev3 on the DE0-Nano-SoC with the FRAM, RTC, BME688, DS18B20 probe and a socket for an optional SCD41 CO₂ sensor, every breakout face up. Drawn to scale from the shield's and the breakouts' board files; the BME688 outline is approximate.</p>
+</header>
+
+<section>
+  <ul class="key">
+    <li>All boards sit <b>face up</b> on the proto grid. Every header pin stays, so the stacking sockets go on as supplied.</li>
+    <li><b>SCD41</b>, bottom right: a <b>5-pin female header</b> soldered and wired with the rest. The sensor plugs in on its own pins, face up, its board over the empty bottom-right corner, so adding it needs no soldering.</li>
+    <li><b>FRAM</b>, top left: its pin row has the same order as GND, D13, D12, D11, D10, so the SPI wires run up in parallel. WP and HOLD are pulled up on the board: solder a <b>7-pin header</b> (VIN to CS) and leave those two off.</li>
+    <li><b>BME688</b>, top right: its pins run along its lower edge, with GND straight into the shield's GND rail.</li>
+    <li><b>RTC</b>, bottom left, over the empty SOIC footprint, with its pins down its right edge.</li>
+    <li><b>Power</b>: the shield's IOREF strip runs just left of the RTC pins, and IOREF is 3.3 V on the DE0-Nano-SoC. It feeds the RTC, the FRAM, the BME688 and R1 in short wires; the 3.3V pin feeds the SCD41 socket.</li>
+    <li>The <b>21 underside wires</b> (320 mm in all) cross in 4 places, all in insulated wire.</li>
+    <li>All three I2C devices share the I2C controller on <b>D2, D3</b>. The RTC's 1 Hz goes to <b>D9</b>, the 1-Wire to GPIO 15.</li>
+  </ul>
+</section>
+
+<div class="views">
+  <figure>
+    <svg viewBox="-9.0 -9.0 86.58 71.34" role="img" aria-label="Top side of the layout with the SCD41 socket, to scale" class="board">
+<rect x="0" y="0" width="68.58" height="53.34" rx="1.6" class="pcb"/>
+<line x1="60.96" y1="9.44" x2="60.96" y2="43.94" class="rail"/>
+<line x1="25.4" y1="22.14" x2="25.4" y2="43.94" class="rail"/>
+<circle cx="10.16" cy="20.32" r="0.55" class="hole"/>
+<circle cx="10.16" cy="17.78" r="0.55" class="hole"/>
+<circle cx="10.16" cy="15.24" r="0.55" class="hole"/>
+<circle cx="10.16" cy="12.7" r="0.55" class="hole"/>
+<circle cx="12.7" cy="20.32" r="0.55" class="hole"/>
+<circle cx="12.7" cy="17.78" r="0.55" class="hole"/>
+<circle cx="12.7" cy="15.24" r="0.55" class="hole"/>
+<circle cx="12.7" cy="12.7" r="0.55" class="hole"/>
+<circle cx="15.24" cy="20.32" r="0.55" class="hole"/>
+<circle cx="15.24" cy="17.78" r="0.55" class="hole"/>
+<circle cx="15.24" cy="15.24" r="0.55" class="hole"/>
+<circle cx="15.24" cy="12.7" r="0.55" class="hole"/>
+<circle cx="17.78" cy="20.32" r="0.55" class="hole"/>
+<circle cx="17.78" cy="17.78" r="0.55" class="hole"/>
+<circle cx="17.78" cy="15.24" r="0.55" class="hole"/>
+<circle cx="17.78" cy="12.7" r="0.55" class="hole"/>
+<circle cx="17.78" cy="10.16" r="0.55" class="hole"/>
+<circle cx="20.32" cy="20.32" r="0.55" class="hole"/>
+<circle cx="20.32" cy="17.78" r="0.55" class="hole"/>
+<circle cx="20.32" cy="15.24" r="0.55" class="hole"/>
+<circle cx="20.32" cy="12.7" r="0.55" class="hole"/>
+<circle cx="20.32" cy="10.16" r="0.55" class="hole"/>
+<circle cx="22.86" cy="20.32" r="0.55" class="hole"/>
+<circle cx="22.86" cy="17.78" r="0.55" class="hole"/>
+<circle cx="22.86" cy="15.24" r="0.55" class="hole"/>
+<circle cx="22.86" cy="12.7" r="0.55" class="hole"/>
+<circle cx="22.86" cy="10.16" r="0.55" class="hole"/>
+<circle cx="25.4" cy="20.32" r="0.55" class="hole"/>
+<circle cx="25.4" cy="17.78" r="0.55" class="hole"/>
+<circle cx="25.4" cy="15.24" r="0.55" class="hole"/>
+<circle cx="25.4" cy="12.7" r="0.55" class="hole"/>
+<circle cx="25.4" cy="10.16" r="0.55" class="hole"/>
+<circle cx="27.94" cy="43.18" r="0.55" class="hole"/>
+<circle cx="27.94" cy="40.64" r="0.55" class="hole"/>
+<circle cx="27.94" cy="38.1" r="0.55" class="hole"/>
+<circle cx="27.94" cy="35.56" r="0.55" class="hole"/>
+<circle cx="27.94" cy="33.02" r="0.55" class="hole"/>
+<circle cx="27.94" cy="30.48" r="0.55" class="hole"/>
+<circle cx="27.94" cy="27.94" r="0.55" class="hole"/>
+<circle cx="27.94" cy="25.4" r="0.55" class="hole"/>
+<circle cx="27.94" cy="22.86" r="0.55" class="hole"/>
+<circle cx="27.94" cy="20.32" r="0.55" class="hole"/>
+<circle cx="27.94" cy="17.78" r="0.55" class="hole"/>
+<circle cx="27.94" cy="15.24" r="0.55" class="hole"/>
+<circle cx="27.94" cy="12.7" r="0.55" class="hole"/>
+<circle cx="27.94" cy="10.16" r="0.55" class="hole"/>
+<circle cx="30.48" cy="43.18" r="0.55" class="hole"/>
+<circle cx="30.48" cy="40.64" r="0.55" class="hole"/>
+<circle cx="30.48" cy="38.1" r="0.55" class="hole"/>
+<circle cx="30.48" cy="35.56" r="0.55" class="hole"/>
+<circle cx="30.48" cy="33.02" r="0.55" class="hole"/>
+<circle cx="30.48" cy="30.48" r="0.55" class="hole"/>
+<circle cx="30.48" cy="27.94" r="0.55" class="hole"/>
+<circle cx="30.48" cy="25.4" r="0.55" class="hole"/>
+<circle cx="30.48" cy="22.86" r="0.55" class="hole"/>
+<circle cx="30.48" cy="20.32" r="0.55" class="hole"/>
+<circle cx="30.48" cy="17.78" r="0.55" class="hole"/>
+<circle cx="30.48" cy="15.24" r="0.55" class="hole"/>
+<circle cx="30.48" cy="12.7" r="0.55" class="hole"/>
+<circle cx="30.48" cy="10.16" r="0.55" class="hole"/>
+<circle cx="33.02" cy="43.18" r="0.55" class="hole"/>
+<circle cx="33.02" cy="40.64" r="0.55" class="hole"/>
+<circle cx="33.02" cy="38.1" r="0.55" class="hole"/>
+<circle cx="33.02" cy="35.56" r="0.55" class="hole"/>
+<circle cx="33.02" cy="33.02" r="0.55" class="hole"/>
+<circle cx="33.02" cy="30.48" r="0.55" class="hole"/>
+<circle cx="33.02" cy="27.94" r="0.55" class="hole"/>
+<circle cx="33.02" cy="25.4" r="0.55" class="hole"/>
+<circle cx="33.02" cy="22.86" r="0.55" class="hole"/>
+<circle cx="33.02" cy="20.32" r="0.55" class="hole"/>
+<circle cx="33.02" cy="17.78" r="0.55" class="hole"/>
+<circle cx="33.02" cy="15.24" r="0.55" class="hole"/>
+<circle cx="33.02" cy="12.7" r="0.55" class="hole"/>
+<circle cx="33.02" cy="10.16" r="0.55" class="hole"/>
+<circle cx="35.56" cy="43.18" r="0.55" class="hole"/>
+<circle cx="35.56" cy="40.64" r="0.55" class="hole"/>
+<circle cx="35.56" cy="38.1" r="0.55" class="hole"/>
+<circle cx="35.56" cy="35.56" r="0.55" class="hole"/>
+<circle cx="35.56" cy="33.02" r="0.55" class="hole"/>
+<circle cx="35.56" cy="30.48" r="0.55" class="hole"/>
+<circle cx="35.56" cy="27.94" r="0.55" class="hole"/>
+<circle cx="35.56" cy="25.4" r="0.55" class="hole"/>
+<circle cx="35.56" cy="22.86" r="0.55" class="hole"/>
+<circle cx="35.56" cy="20.32" r="0.55" class="hole"/>
+<circle cx="35.56" cy="17.78" r="0.55" class="hole"/>
+<circle cx="35.56" cy="15.24" r="0.55" class="hole"/>
+<circle cx="35.56" cy="12.7" r="0.55" class="hole"/>
+<circle cx="35.56" cy="10.16" r="0.55" class="hole"/>
+<circle cx="38.1" cy="43.18" r="0.55" class="hole"/>
+<circle cx="38.1" cy="40.64" r="0.55" class="hole"/>
+<circle cx="38.1" cy="38.1" r="0.55" class="hole"/>
+<circle cx="38.1" cy="35.56" r="0.55" class="hole"/>
+<circle cx="38.1" cy="33.02" r="0.55" class="hole"/>
+<circle cx="38.1" cy="30.48" r="0.55" class="hole"/>
+<circle cx="38.1" cy="27.94" r="0.55" class="hole"/>
+<circle cx="38.1" cy="25.4" r="0.55" class="hole"/>
+<circle cx="38.1" cy="22.86" r="0.55" class="hole"/>
+<circle cx="38.1" cy="20.32" r="0.55" class="hole"/>
+<circle cx="38.1" cy="17.78" r="0.55" class="hole"/>
+<circle cx="38.1" cy="15.24" r="0.55" class="hole"/>
+<circle cx="38.1" cy="12.7" r="0.55" class="hole"/>
+<circle cx="38.1" cy="10.16" r="0.55" class="hole"/>
+<circle cx="40.64" cy="43.18" r="0.55" class="hole"/>
+<circle cx="40.64" cy="40.64" r="0.55" class="hole"/>
+<circle cx="40.64" cy="38.1" r="0.55" class="hole"/>
+<circle cx="40.64" cy="35.56" r="0.55" class="hole"/>
+<circle cx="40.64" cy="33.02" r="0.55" class="hole"/>
+<circle cx="40.64" cy="30.48" r="0.55" class="hole"/>
+<circle cx="40.64" cy="27.94" r="0.55" class="hole"/>
+<circle cx="40.64" cy="25.4" r="0.55" class="hole"/>
+<circle cx="40.64" cy="22.86" r="0.55" class="hole"/>
+<circle cx="40.64" cy="20.32" r="0.55" class="hole"/>
+<circle cx="40.64" cy="17.78" r="0.55" class="hole"/>
+<circle cx="40.64" cy="15.24" r="0.55" class="hole"/>
+<circle cx="40.64" cy="12.7" r="0.55" class="hole"/>
+<circle cx="40.64" cy="10.16" r="0.55" class="hole"/>
+<circle cx="43.18" cy="43.18" r="0.55" class="hole"/>
+<circle cx="43.18" cy="40.64" r="0.55" class="hole"/>
+<circle cx="43.18" cy="38.1" r="0.55" class="hole"/>
+<circle cx="43.18" cy="35.56" r="0.55" class="hole"/>
+<circle cx="43.18" cy="33.02" r="0.55" class="hole"/>
+<circle cx="43.18" cy="30.48" r="0.55" class="hole"/>
+<circle cx="43.18" cy="27.94" r="0.55" class="hole"/>
+<circle cx="43.18" cy="25.4" r="0.55" class="hole"/>
+<circle cx="43.18" cy="22.86" r="0.55" class="hole"/>
+<circle cx="43.18" cy="20.32" r="0.55" class="hole"/>
+<circle cx="43.18" cy="17.78" r="0.55" class="hole"/>
+<circle cx="43.18" cy="15.24" r="0.55" class="hole"/>
+<circle cx="43.18" cy="12.7" r="0.55" class="hole"/>
+<circle cx="43.18" cy="10.16" r="0.55" class="hole"/>
+<circle cx="45.72" cy="43.18" r="0.55" class="hole"/>
+<circle cx="45.72" cy="40.64" r="0.55" class="hole"/>
+<circle cx="45.72" cy="38.1" r="0.55" class="hole"/>
+<circle cx="45.72" cy="35.56" r="0.55" class="hole"/>
+<circle cx="45.72" cy="33.02" r="0.55" class="hole"/>
+<circle cx="45.72" cy="30.48" r="0.55" class="hole"/>
+<circle cx="45.72" cy="27.94" r="0.55" class="hole"/>
+<circle cx="45.72" cy="25.4" r="0.55" class="hole"/>
+<circle cx="45.72" cy="22.86" r="0.55" class="hole"/>
+<circle cx="45.72" cy="20.32" r="0.55" class="hole"/>
+<circle cx="45.72" cy="17.78" r="0.55" class="hole"/>
+<circle cx="45.72" cy="15.24" r="0.55" class="hole"/>
+<circle cx="45.72" cy="12.7" r="0.55" class="hole"/>
+<circle cx="45.72" cy="10.16" r="0.55" class="hole"/>
+<circle cx="48.26" cy="43.18" r="0.55" class="hole"/>
+<circle cx="48.26" cy="40.64" r="0.55" class="hole"/>
+<circle cx="48.26" cy="38.1" r="0.55" class="hole"/>
+<circle cx="48.26" cy="35.56" r="0.55" class="hole"/>
+<circle cx="48.26" cy="33.02" r="0.55" class="hole"/>
+<circle cx="48.26" cy="30.48" r="0.55" class="hole"/>
+<circle cx="48.26" cy="27.94" r="0.55" class="hole"/>
+<circle cx="48.26" cy="25.4" r="0.55" class="hole"/>
+<circle cx="48.26" cy="22.86" r="0.55" class="hole"/>
+<circle cx="48.26" cy="20.32" r="0.55" class="hole"/>
+<circle cx="48.26" cy="17.78" r="0.55" class="hole"/>
+<circle cx="48.26" cy="15.24" r="0.55" class="hole"/>
+<circle cx="48.26" cy="12.7" r="0.55" class="hole"/>
+<circle cx="48.26" cy="10.16" r="0.55" class="hole"/>
+<circle cx="50.8" cy="43.18" r="0.55" class="hole"/>
+<circle cx="50.8" cy="40.64" r="0.55" class="hole"/>
+<circle cx="50.8" cy="38.1" r="0.55" class="hole"/>
+<circle cx="50.8" cy="35.56" r="0.55" class="hole"/>
+<circle cx="50.8" cy="33.02" r="0.55" class="hole"/>
+<circle cx="50.8" cy="30.48" r="0.55" class="hole"/>
+<circle cx="50.8" cy="27.94" r="0.55" class="hole"/>
+<circle cx="50.8" cy="25.4" r="0.55" class="hole"/>
+<circle cx="50.8" cy="22.86" r="0.55" class="hole"/>
+<circle cx="50.8" cy="20.32" r="0.55" class="hole"/>
+<circle cx="50.8" cy="17.78" r="0.55" class="hole"/>
+<circle cx="50.8" cy="15.24" r="0.55" class="hole"/>
+<circle cx="50.8" cy="12.7" r="0.55" class="hole"/>
+<circle cx="50.8" cy="10.16" r="0.55" class="hole"/>
+<circle cx="53.34" cy="43.18" r="0.55" class="hole"/>
+<circle cx="53.34" cy="40.64" r="0.55" class="hole"/>
+<circle cx="53.34" cy="38.1" r="0.55" class="hole"/>
+<circle cx="53.34" cy="35.56" r="0.55" class="hole"/>
+<circle cx="53.34" cy="33.02" r="0.55" class="hole"/>
+<circle cx="53.34" cy="30.48" r="0.55" class="hole"/>
+<circle cx="53.34" cy="27.94" r="0.55" class="hole"/>
+<circle cx="53.34" cy="25.4" r="0.55" class="hole"/>
+<circle cx="53.34" cy="22.86" r="0.55" class="hole"/>
+<circle cx="53.34" cy="20.32" r="0.55" class="hole"/>
+<circle cx="53.34" cy="17.78" r="0.55" class="hole"/>
+<circle cx="53.34" cy="15.24" r="0.55" class="hole"/>
+<circle cx="53.34" cy="12.7" r="0.55" class="hole"/>
+<circle cx="53.34" cy="10.16" r="0.55" class="hole"/>
+<circle cx="55.88" cy="43.18" r="0.55" class="hole"/>
+<circle cx="55.88" cy="40.64" r="0.55" class="hole"/>
+<circle cx="55.88" cy="38.1" r="0.55" class="hole"/>
+<circle cx="55.88" cy="35.56" r="0.55" class="hole"/>
+<circle cx="55.88" cy="33.02" r="0.55" class="hole"/>
+<circle cx="55.88" cy="30.48" r="0.55" class="hole"/>
+<circle cx="55.88" cy="27.94" r="0.55" class="hole"/>
+<circle cx="55.88" cy="25.4" r="0.55" class="hole"/>
+<circle cx="55.88" cy="22.86" r="0.55" class="hole"/>
+<circle cx="55.88" cy="20.32" r="0.55" class="hole"/>
+<circle cx="55.88" cy="17.78" r="0.55" class="hole"/>
+<circle cx="55.88" cy="15.24" r="0.55" class="hole"/>
+<circle cx="55.88" cy="12.7" r="0.55" class="hole"/>
+<circle cx="55.88" cy="10.16" r="0.55" class="hole"/>
+<circle cx="58.42" cy="43.18" r="0.55" class="hole"/>
+<circle cx="58.42" cy="40.64" r="0.55" class="hole"/>
+<circle cx="58.42" cy="38.1" r="0.55" class="hole"/>
+<circle cx="58.42" cy="35.56" r="0.55" class="hole"/>
+<circle cx="58.42" cy="33.02" r="0.55" class="hole"/>
+<circle cx="58.42" cy="30.48" r="0.55" class="hole"/>
+<circle cx="58.42" cy="27.94" r="0.55" class="hole"/>
+<circle cx="58.42" cy="25.4" r="0.55" class="hole"/>
+<circle cx="58.42" cy="22.86" r="0.55" class="hole"/>
+<circle cx="58.42" cy="20.32" r="0.55" class="hole"/>
+<circle cx="58.42" cy="17.78" r="0.55" class="hole"/>
+<circle cx="58.42" cy="15.24" r="0.55" class="hole"/>
+<circle cx="58.42" cy="12.7" r="0.55" class="hole"/>
+<circle cx="58.42" cy="10.16" r="0.55" class="hole"/>
+<circle cx="60.96" cy="43.18" r="0.55" class="hole"/>
+<circle cx="60.96" cy="40.64" r="0.55" class="hole"/>
+<circle cx="60.96" cy="38.1" r="0.55" class="hole"/>
+<circle cx="60.96" cy="35.56" r="0.55" class="hole"/>
+<circle cx="60.96" cy="33.02" r="0.55" class="hole"/>
+<circle cx="60.96" cy="30.48" r="0.55" class="hole"/>
+<circle cx="60.96" cy="27.94" r="0.55" class="hole"/>
+<circle cx="60.96" cy="25.4" r="0.55" class="hole"/>
+<circle cx="60.96" cy="22.86" r="0.55" class="hole"/>
+<circle cx="60.96" cy="20.32" r="0.55" class="hole"/>
+<circle cx="60.96" cy="17.78" r="0.55" class="hole"/>
+<circle cx="60.96" cy="15.24" r="0.55" class="hole"/>
+<circle cx="60.96" cy="12.7" r="0.55" class="hole"/>
+<circle cx="60.96" cy="10.16" r="0.55" class="hole"/>
+<circle cx="25.4" cy="43.18" r="0.55" class="hole"/>
+<circle cx="25.4" cy="40.64" r="0.55" class="hole"/>
+<circle cx="25.4" cy="38.1" r="0.55" class="hole"/>
+<circle cx="25.4" cy="35.56" r="0.55" class="hole"/>
+<circle cx="25.4" cy="33.02" r="0.55" class="hole"/>
+<circle cx="25.4" cy="30.48" r="0.55" class="hole"/>
+<circle cx="25.4" cy="27.94" r="0.55" class="hole"/>
+<circle cx="25.4" cy="25.4" r="0.55" class="hole"/>
+<circle cx="25.4" cy="22.86" r="0.55" class="hole"/>
+<rect x="17.85" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="18.8" cy="2.54" r="0.5" class="pin"/><circle cx="18.8" cy="5.08" r="0.5" class="hole"/>
+<text x="18.8" y="1.04" class="plab use" transform="rotate(-90 18.8 1.04)" text-anchor="start">SCL</text>
+<rect x="20.39" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="21.34" cy="2.54" r="0.5" class="pin"/><circle cx="21.34" cy="5.08" r="0.5" class="hole"/>
+<text x="21.34" y="1.04" class="plab" transform="rotate(-90 21.34 1.04)" text-anchor="start">SDA</text>
+<rect x="22.93" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="23.88" cy="2.54" r="0.5" class="pin"/><circle cx="23.88" cy="5.08" r="0.5" class="hole"/>
+<text x="23.88" y="1.04" class="plab" transform="rotate(-90 23.88 1.04)" text-anchor="start">AREF</text>
+<rect x="25.470000000000002" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="26.42" cy="2.54" r="0.5" class="pin"/><circle cx="26.42" cy="5.08" r="0.5" class="hole"/>
+<text x="26.42" y="1.04" class="plab use" transform="rotate(-90 26.42 1.04)" text-anchor="start">GND</text>
+<rect x="28.01" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="28.96" cy="2.54" r="0.5" class="pin"/><circle cx="28.96" cy="5.08" r="0.5" class="hole"/>
+<text x="28.96" y="1.04" class="plab use" transform="rotate(-90 28.96 1.04)" text-anchor="start">D13</text>
+<rect x="30.55" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="31.5" cy="2.54" r="0.5" class="pin"/><circle cx="31.5" cy="5.08" r="0.5" class="hole"/>
+<text x="31.5" y="1.04" class="plab use" transform="rotate(-90 31.5 1.04)" text-anchor="start">D12</text>
+<rect x="33.089999999999996" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="34.04" cy="2.54" r="0.5" class="pin"/><circle cx="34.04" cy="5.08" r="0.5" class="hole"/>
+<text x="34.04" y="1.04" class="plab use" transform="rotate(-90 34.04 1.04)" text-anchor="start">D11</text>
+<rect x="35.629999999999995" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="36.58" cy="2.54" r="0.5" class="pin"/><circle cx="36.58" cy="5.08" r="0.5" class="hole"/>
+<text x="36.58" y="1.04" class="plab use" transform="rotate(-90 36.58 1.04)" text-anchor="start">D10</text>
+<rect x="38.169999999999995" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="39.12" cy="2.54" r="0.5" class="pin"/><circle cx="39.12" cy="5.08" r="0.5" class="hole"/>
+<text x="39.12" y="1.04" class="plab use" transform="rotate(-90 39.12 1.04)" text-anchor="start">D9</text>
+<rect x="40.709999999999994" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="41.66" cy="2.54" r="0.5" class="pin"/><circle cx="41.66" cy="5.08" r="0.5" class="hole"/>
+<text x="41.66" y="1.04" class="plab" transform="rotate(-90 41.66 1.04)" text-anchor="start">D8</text>
+<rect x="44.769999999999996" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="45.72" cy="2.54" r="0.5" class="pin"/><circle cx="45.72" cy="5.08" r="0.5" class="hole"/>
+<text x="45.72" y="1.04" class="plab" transform="rotate(-90 45.72 1.04)" text-anchor="start">D7</text>
+<rect x="47.309999999999995" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="48.26" cy="2.54" r="0.5" class="pin"/><circle cx="48.26" cy="5.08" r="0.5" class="hole"/>
+<text x="48.26" y="1.04" class="plab" transform="rotate(-90 48.26 1.04)" text-anchor="start">D6</text>
+<rect x="49.849999999999994" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="50.8" cy="2.54" r="0.5" class="pin"/><circle cx="50.8" cy="5.08" r="0.5" class="hole"/>
+<text x="50.8" y="1.04" class="plab" transform="rotate(-90 50.8 1.04)" text-anchor="start">D5</text>
+<rect x="52.39" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="53.34" cy="2.54" r="0.5" class="pin"/><circle cx="53.34" cy="5.08" r="0.5" class="hole"/>
+<text x="53.34" y="1.04" class="plab" transform="rotate(-90 53.34 1.04)" text-anchor="start">D4</text>
+<rect x="54.93" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="55.88" cy="2.54" r="0.5" class="pin"/><circle cx="55.88" cy="5.08" r="0.5" class="hole"/>
+<text x="55.88" y="1.04" class="plab use" transform="rotate(-90 55.88 1.04)" text-anchor="start">D3</text>
+<rect x="57.47" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="58.42" cy="2.54" r="0.5" class="pin"/><circle cx="58.42" cy="5.08" r="0.5" class="hole"/>
+<text x="58.42" y="1.04" class="plab use" transform="rotate(-90 58.42 1.04)" text-anchor="start">D2</text>
+<rect x="60.01" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="60.96" cy="2.54" r="0.5" class="pin"/><circle cx="60.96" cy="5.08" r="0.5" class="hole"/>
+<text x="60.96" y="1.04" class="plab" transform="rotate(-90 60.96 1.04)" text-anchor="start">D1</text>
+<rect x="62.55" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="63.5" cy="2.54" r="0.5" class="pin"/><circle cx="63.5" cy="5.08" r="0.5" class="hole"/>
+<text x="63.5" y="1.04" class="plab" transform="rotate(-90 63.5 1.04)" text-anchor="start">D0</text>
+<rect x="26.990000000000002" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="27.94" cy="50.8" r="0.5" class="pin"/><circle cx="27.94" cy="48.26" r="0.5" class="hole"/>
+<text x="27.94" y="52.34" class="plab" transform="rotate(-90 27.94 52.34)" text-anchor="end">NC</text>
+<rect x="29.53" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="30.48" cy="50.8" r="0.5" class="pin"/><circle cx="30.48" cy="48.26" r="0.5" class="hole"/>
+<text x="30.48" y="52.34" class="plab" transform="rotate(-90 30.48 52.34)" text-anchor="end">IOREF</text>
+<rect x="32.07" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="33.02" cy="50.8" r="0.5" class="pin"/><circle cx="33.02" cy="48.26" r="0.5" class="hole"/>
+<text x="33.02" y="52.34" class="plab" transform="rotate(-90 33.02 52.34)" text-anchor="end">RST</text>
+<rect x="34.61" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="35.56" cy="50.8" r="0.5" class="pin"/><circle cx="35.56" cy="48.26" r="0.5" class="hole"/>
+<text x="35.56" y="52.34" class="plab use" transform="rotate(-90 35.56 52.34)" text-anchor="end">3.3V</text>
+<rect x="37.15" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="38.1" cy="50.8" r="0.5" class="pin"/><circle cx="38.1" cy="48.26" r="0.5" class="hole"/>
+<text x="38.1" y="52.34" class="plab" transform="rotate(-90 38.1 52.34)" text-anchor="end">5V</text>
+<rect x="39.69" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="40.64" cy="50.8" r="0.5" class="pin"/><circle cx="40.64" cy="48.26" r="0.5" class="hole"/>
+<text x="40.64" y="52.34" class="plab use" transform="rotate(-90 40.64 52.34)" text-anchor="end">GND</text>
+<rect x="42.23" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="43.18" cy="50.8" r="0.5" class="pin"/><circle cx="43.18" cy="48.26" r="0.5" class="hole"/>
+<text x="43.18" y="52.34" class="plab use" transform="rotate(-90 43.18 52.34)" text-anchor="end">GND</text>
+<rect x="44.769999999999996" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="45.72" cy="50.8" r="0.5" class="pin"/><circle cx="45.72" cy="48.26" r="0.5" class="hole"/>
+<text x="45.72" y="52.34" class="plab" transform="rotate(-90 45.72 52.34)" text-anchor="end">VIN</text>
+<rect x="49.849999999999994" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="50.8" cy="50.8" r="0.5" class="pin"/><circle cx="50.8" cy="48.26" r="0.5" class="hole"/>
+<text x="50.8" y="52.34" class="plab" transform="rotate(-90 50.8 52.34)" text-anchor="end">A0</text>
+<rect x="52.39" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="53.34" cy="50.8" r="0.5" class="pin"/><circle cx="53.34" cy="48.26" r="0.5" class="hole"/>
+<text x="53.34" y="52.34" class="plab" transform="rotate(-90 53.34 52.34)" text-anchor="end">A1</text>
+<rect x="54.93" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="55.88" cy="50.8" r="0.5" class="pin"/><circle cx="55.88" cy="48.26" r="0.5" class="hole"/>
+<text x="55.88" y="52.34" class="plab" transform="rotate(-90 55.88 52.34)" text-anchor="end">A2</text>
+<rect x="57.47" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="58.42" cy="50.8" r="0.5" class="pin"/><circle cx="58.42" cy="48.26" r="0.5" class="hole"/>
+<text x="58.42" y="52.34" class="plab" transform="rotate(-90 58.42 52.34)" text-anchor="end">A3</text>
+<rect x="60.01" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="60.96" cy="50.8" r="0.5" class="pin"/><circle cx="60.96" cy="48.26" r="0.5" class="hole"/>
+<text x="60.96" y="52.34" class="plab" transform="rotate(-90 60.96 52.34)" text-anchor="end">A4</text>
+<rect x="62.55" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="63.5" cy="50.8" r="0.5" class="pin"/><circle cx="63.5" cy="48.26" r="0.5" class="hole"/>
+<text x="63.5" y="52.34" class="plab" transform="rotate(-90 63.5 52.34)" text-anchor="end">A5</text>
+<rect x="17.78" y="5.08" width="25.4" height="17.78" rx="1.2" class="part fram"/>
+<text x="30.48" y="10.77" class="pname" text-anchor="middle">FRAM</text>
+<circle cx="20.32" cy="20.32" r="0.62" class="ppin n-3V3"/>
+<text x="20.32" y="18.42" class="pinl" text-anchor="middle">VIN</text>
+<circle cx="22.86" cy="20.32" r="0.62" class="ppin n-nc"/>
+<text x="22.86" y="17.02" class="pinl" text-anchor="middle">3V3</text>
+<circle cx="25.4" cy="20.32" r="0.62" class="ppin n-GND"/>
+<text x="25.4" y="18.42" class="pinl" text-anchor="middle">GND</text>
+<circle cx="27.94" cy="20.32" r="0.62" class="ppin n-SCK"/>
+<text x="27.94" y="17.02" class="pinl" text-anchor="middle">SCK</text>
+<circle cx="30.48" cy="20.32" r="0.62" class="ppin n-MISO"/>
+<text x="30.48" y="18.42" class="pinl" text-anchor="middle">MISO</text>
+<circle cx="33.02" cy="20.32" r="0.62" class="ppin n-MOSI"/>
+<text x="33.02" y="17.02" class="pinl" text-anchor="middle">MOSI</text>
+<circle cx="35.56" cy="20.32" r="0.62" class="ppin n-CS"/>
+<text x="35.56" y="18.42" class="pinl" text-anchor="middle">CS</text>
+<rect x="10.16" y="25.4" width="25.4" height="21.59" rx="1.2" class="part rtc"/>
+<text x="19.86" y="36.995" class="pname" text-anchor="middle">RTC</text>
+<circle cx="33.02" cy="43.18" r="0.62" class="ppin n-GND"/>
+<text x="31.72" y="43.58" class="pinl" text-anchor="end">GND</text>
+<circle cx="33.02" cy="40.64" r="0.62" class="ppin n-3V3"/>
+<text x="31.72" y="41.04" class="pinl" text-anchor="end">VCC</text>
+<circle cx="33.02" cy="38.1" r="0.62" class="ppin n-SDA"/>
+<text x="31.72" y="38.5" class="pinl" text-anchor="end">SDA</text>
+<circle cx="33.02" cy="35.56" r="0.62" class="ppin n-SCL"/>
+<text x="31.72" y="35.96" class="pinl" text-anchor="end">SCL</text>
+<circle cx="33.02" cy="33.02" r="0.62" class="ppin n-SQW"/>
+<text x="31.72" y="33.42" class="pinl" text-anchor="end">SQW</text>
+<rect x="46.38" y="5.36" width="19.0" height="19.0" rx="1.2" class="part bme"/>
+<text x="55.88" y="11.66" class="pname" text-anchor="middle">BME688</text>
+<circle cx="50.8" cy="22.86" r="0.62" class="ppin n-3V3"/>
+<text x="50.8" y="20.96" class="pinl" text-anchor="middle">2-6V</text>
+<circle cx="53.34" cy="22.86" r="0.62" class="ppin n-SDA"/>
+<text x="53.34" y="19.56" class="pinl" text-anchor="middle">SDA</text>
+<circle cx="55.88" cy="22.86" r="0.62" class="ppin n-SCL"/>
+<text x="55.88" y="20.96" class="pinl" text-anchor="middle">SCL</text>
+<circle cx="58.42" cy="22.86" r="0.62" class="ppin n-nc"/>
+<text x="58.42" y="19.56" class="pinl" text-anchor="middle">NC</text>
+<circle cx="60.96" cy="22.86" r="0.62" class="ppin n-GND"/>
+<text x="60.96" y="20.96" class="pinl" text-anchor="middle">GND</text>
+<rect x="40.64" y="25.4" width="25.4" height="22.86" rx="1.2" class="part scd"/>
+<text x="53.34" y="41.63" class="pname" text-anchor="middle">SCD41 socket</text>
+<circle cx="58.42" cy="27.94" r="0.62" class="ppin n-3V3"/>
+<text x="58.42" y="30.29" class="pinl" text-anchor="middle">VIN</text>
+<circle cx="55.88" cy="27.94" r="0.62" class="ppin n-nc"/>
+<text x="55.88" y="31.69" class="pinl" text-anchor="middle">3Vo</text>
+<circle cx="53.34" cy="27.94" r="0.62" class="ppin n-GND"/>
+<text x="53.34" y="30.29" class="pinl" text-anchor="middle">GND</text>
+<circle cx="50.8" cy="27.94" r="0.62" class="ppin n-SCL"/>
+<text x="50.8" y="31.69" class="pinl" text-anchor="middle">SCL</text>
+<circle cx="48.26" cy="27.94" r="0.62" class="ppin n-SDA"/>
+<text x="48.26" y="30.29" class="pinl" text-anchor="middle">SDA</text>
+<line x1="10.16" y1="12.7" x2="-6.5" y2="16.2" class="pw n-DQ"/>
+<circle cx="10.16" cy="12.7" r="0.6" class="ppin n-DQ"/>
+<line x1="12.7" y1="12.7" x2="-6.5" y2="16.2" class="pw n-3V3"/>
+<circle cx="12.7" cy="12.7" r="0.6" class="ppin n-3V3"/>
+<line x1="15.24" y1="12.7" x2="-6.5" y2="16.2" class="pw n-GND"/>
+<circle cx="15.24" cy="12.7" r="0.6" class="ppin n-GND"/>
+<text x="-0.6" y="18.2" class="hint dk" text-anchor="end">DS18B20</text>
+<rect x="9.56" y="14.34" width="3.74" height="1.8" rx="0.9" class="res"/>
+<text x="11.43" y="17.84" class="pinl" text-anchor="middle">R2</text>
+</svg>
+    <figcaption><b>Top side.</b> Pins of each board shown as dots in the holes they use; the SCD41 drawn as it sits once plugged in. Header pads with a wire are named in colour.</figcaption>
+  </figure>
+  <figure>
+    <svg viewBox="-9.0 -9.0 86.58 71.34" role="img" aria-label="Underside of the layout with the SCD41 socket, mirrored, to scale" class="board">
+<rect x="0" y="0" width="68.58" height="53.34" rx="1.6" class="pcb"/>
+<line x1="7.62" y1="9.44" x2="7.62" y2="43.94" class="rail"/>
+<line x1="43.18" y1="22.14" x2="43.18" y2="43.94" class="rail"/>
+<circle cx="58.42" cy="20.32" r="0.55" class="hole"/>
+<circle cx="58.42" cy="17.78" r="0.55" class="hole"/>
+<circle cx="58.42" cy="15.24" r="0.55" class="hole"/>
+<circle cx="58.42" cy="12.7" r="0.55" class="hole"/>
+<circle cx="55.88" cy="20.32" r="0.55" class="hole"/>
+<circle cx="55.88" cy="17.78" r="0.55" class="hole"/>
+<circle cx="55.88" cy="15.24" r="0.55" class="hole"/>
+<circle cx="55.88" cy="12.7" r="0.55" class="hole"/>
+<circle cx="53.34" cy="20.32" r="0.55" class="hole"/>
+<circle cx="53.34" cy="17.78" r="0.55" class="hole"/>
+<circle cx="53.34" cy="15.24" r="0.55" class="hole"/>
+<circle cx="53.34" cy="12.7" r="0.55" class="hole"/>
+<circle cx="50.8" cy="20.32" r="0.55" class="hole"/>
+<circle cx="50.8" cy="17.78" r="0.55" class="hole"/>
+<circle cx="50.8" cy="15.24" r="0.55" class="hole"/>
+<circle cx="50.8" cy="12.7" r="0.55" class="hole"/>
+<circle cx="50.8" cy="10.16" r="0.55" class="hole"/>
+<circle cx="48.26" cy="20.32" r="0.55" class="hole"/>
+<circle cx="48.26" cy="17.78" r="0.55" class="hole"/>
+<circle cx="48.26" cy="15.24" r="0.55" class="hole"/>
+<circle cx="48.26" cy="12.7" r="0.55" class="hole"/>
+<circle cx="48.26" cy="10.16" r="0.55" class="hole"/>
+<circle cx="45.72" cy="20.32" r="0.55" class="hole"/>
+<circle cx="45.72" cy="17.78" r="0.55" class="hole"/>
+<circle cx="45.72" cy="15.24" r="0.55" class="hole"/>
+<circle cx="45.72" cy="12.7" r="0.55" class="hole"/>
+<circle cx="45.72" cy="10.16" r="0.55" class="hole"/>
+<circle cx="43.18" cy="20.32" r="0.55" class="hole"/>
+<circle cx="43.18" cy="17.78" r="0.55" class="hole"/>
+<circle cx="43.18" cy="15.24" r="0.55" class="hole"/>
+<circle cx="43.18" cy="12.7" r="0.55" class="hole"/>
+<circle cx="43.18" cy="10.16" r="0.55" class="hole"/>
+<circle cx="40.64" cy="43.18" r="0.55" class="hole"/>
+<circle cx="40.64" cy="40.64" r="0.55" class="hole"/>
+<circle cx="40.64" cy="38.1" r="0.55" class="hole"/>
+<circle cx="40.64" cy="35.56" r="0.55" class="hole"/>
+<circle cx="40.64" cy="33.02" r="0.55" class="hole"/>
+<circle cx="40.64" cy="30.48" r="0.55" class="hole"/>
+<circle cx="40.64" cy="27.94" r="0.55" class="hole"/>
+<circle cx="40.64" cy="25.4" r="0.55" class="hole"/>
+<circle cx="40.64" cy="22.86" r="0.55" class="hole"/>
+<circle cx="40.64" cy="20.32" r="0.55" class="hole"/>
+<circle cx="40.64" cy="17.78" r="0.55" class="hole"/>
+<circle cx="40.64" cy="15.24" r="0.55" class="hole"/>
+<circle cx="40.64" cy="12.7" r="0.55" class="hole"/>
+<circle cx="40.64" cy="10.16" r="0.55" class="hole"/>
+<circle cx="38.1" cy="43.18" r="0.55" class="hole"/>
+<circle cx="38.1" cy="40.64" r="0.55" class="hole"/>
+<circle cx="38.1" cy="38.1" r="0.55" class="hole"/>
+<circle cx="38.1" cy="35.56" r="0.55" class="hole"/>
+<circle cx="38.1" cy="33.02" r="0.55" class="hole"/>
+<circle cx="38.1" cy="30.48" r="0.55" class="hole"/>
+<circle cx="38.1" cy="27.94" r="0.55" class="hole"/>
+<circle cx="38.1" cy="25.4" r="0.55" class="hole"/>
+<circle cx="38.1" cy="22.86" r="0.55" class="hole"/>
+<circle cx="38.1" cy="20.32" r="0.55" class="hole"/>
+<circle cx="38.1" cy="17.78" r="0.55" class="hole"/>
+<circle cx="38.1" cy="15.24" r="0.55" class="hole"/>
+<circle cx="38.1" cy="12.7" r="0.55" class="hole"/>
+<circle cx="38.1" cy="10.16" r="0.55" class="hole"/>
+<circle cx="35.56" cy="43.18" r="0.55" class="hole"/>
+<circle cx="35.56" cy="40.64" r="0.55" class="hole"/>
+<circle cx="35.56" cy="38.1" r="0.55" class="hole"/>
+<circle cx="35.56" cy="35.56" r="0.55" class="hole"/>
+<circle cx="35.56" cy="33.02" r="0.55" class="hole"/>
+<circle cx="35.56" cy="30.48" r="0.55" class="hole"/>
+<circle cx="35.56" cy="27.94" r="0.55" class="hole"/>
+<circle cx="35.56" cy="25.4" r="0.55" class="hole"/>
+<circle cx="35.56" cy="22.86" r="0.55" class="hole"/>
+<circle cx="35.56" cy="20.32" r="0.55" class="hole"/>
+<circle cx="35.56" cy="17.78" r="0.55" class="hole"/>
+<circle cx="35.56" cy="15.24" r="0.55" class="hole"/>
+<circle cx="35.56" cy="12.7" r="0.55" class="hole"/>
+<circle cx="35.56" cy="10.16" r="0.55" class="hole"/>
+<circle cx="33.02" cy="43.18" r="0.55" class="hole"/>
+<circle cx="33.02" cy="40.64" r="0.55" class="hole"/>
+<circle cx="33.02" cy="38.1" r="0.55" class="hole"/>
+<circle cx="33.02" cy="35.56" r="0.55" class="hole"/>
+<circle cx="33.02" cy="33.02" r="0.55" class="hole"/>
+<circle cx="33.02" cy="30.48" r="0.55" class="hole"/>
+<circle cx="33.02" cy="27.94" r="0.55" class="hole"/>
+<circle cx="33.02" cy="25.4" r="0.55" class="hole"/>
+<circle cx="33.02" cy="22.86" r="0.55" class="hole"/>
+<circle cx="33.02" cy="20.32" r="0.55" class="hole"/>
+<circle cx="33.02" cy="17.78" r="0.55" class="hole"/>
+<circle cx="33.02" cy="15.24" r="0.55" class="hole"/>
+<circle cx="33.02" cy="12.7" r="0.55" class="hole"/>
+<circle cx="33.02" cy="10.16" r="0.55" class="hole"/>
+<circle cx="30.48" cy="43.18" r="0.55" class="hole"/>
+<circle cx="30.48" cy="40.64" r="0.55" class="hole"/>
+<circle cx="30.48" cy="38.1" r="0.55" class="hole"/>
+<circle cx="30.48" cy="35.56" r="0.55" class="hole"/>
+<circle cx="30.48" cy="33.02" r="0.55" class="hole"/>
+<circle cx="30.48" cy="30.48" r="0.55" class="hole"/>
+<circle cx="30.48" cy="27.94" r="0.55" class="hole"/>
+<circle cx="30.48" cy="25.4" r="0.55" class="hole"/>
+<circle cx="30.48" cy="22.86" r="0.55" class="hole"/>
+<circle cx="30.48" cy="20.32" r="0.55" class="hole"/>
+<circle cx="30.48" cy="17.78" r="0.55" class="hole"/>
+<circle cx="30.48" cy="15.24" r="0.55" class="hole"/>
+<circle cx="30.48" cy="12.7" r="0.55" class="hole"/>
+<circle cx="30.48" cy="10.16" r="0.55" class="hole"/>
+<circle cx="27.94" cy="43.18" r="0.55" class="hole"/>
+<circle cx="27.94" cy="40.64" r="0.55" class="hole"/>
+<circle cx="27.94" cy="38.1" r="0.55" class="hole"/>
+<circle cx="27.94" cy="35.56" r="0.55" class="hole"/>
+<circle cx="27.94" cy="33.02" r="0.55" class="hole"/>
+<circle cx="27.94" cy="30.48" r="0.55" class="hole"/>
+<circle cx="27.94" cy="27.94" r="0.55" class="hole"/>
+<circle cx="27.94" cy="25.4" r="0.55" class="hole"/>
+<circle cx="27.94" cy="22.86" r="0.55" class="hole"/>
+<circle cx="27.94" cy="20.32" r="0.55" class="hole"/>
+<circle cx="27.94" cy="17.78" r="0.55" class="hole"/>
+<circle cx="27.94" cy="15.24" r="0.55" class="hole"/>
+<circle cx="27.94" cy="12.7" r="0.55" class="hole"/>
+<circle cx="27.94" cy="10.16" r="0.55" class="hole"/>
+<circle cx="25.4" cy="43.18" r="0.55" class="hole"/>
+<circle cx="25.4" cy="40.64" r="0.55" class="hole"/>
+<circle cx="25.4" cy="38.1" r="0.55" class="hole"/>
+<circle cx="25.4" cy="35.56" r="0.55" class="hole"/>
+<circle cx="25.4" cy="33.02" r="0.55" class="hole"/>
+<circle cx="25.4" cy="30.48" r="0.55" class="hole"/>
+<circle cx="25.4" cy="27.94" r="0.55" class="hole"/>
+<circle cx="25.4" cy="25.4" r="0.55" class="hole"/>
+<circle cx="25.4" cy="22.86" r="0.55" class="hole"/>
+<circle cx="25.4" cy="20.32" r="0.55" class="hole"/>
+<circle cx="25.4" cy="17.78" r="0.55" class="hole"/>
+<circle cx="25.4" cy="15.24" r="0.55" class="hole"/>
+<circle cx="25.4" cy="12.7" r="0.55" class="hole"/>
+<circle cx="25.4" cy="10.16" r="0.55" class="hole"/>
+<circle cx="22.86" cy="43.18" r="0.55" class="hole"/>
+<circle cx="22.86" cy="40.64" r="0.55" class="hole"/>
+<circle cx="22.86" cy="38.1" r="0.55" class="hole"/>
+<circle cx="22.86" cy="35.56" r="0.55" class="hole"/>
+<circle cx="22.86" cy="33.02" r="0.55" class="hole"/>
+<circle cx="22.86" cy="30.48" r="0.55" class="hole"/>
+<circle cx="22.86" cy="27.94" r="0.55" class="hole"/>
+<circle cx="22.86" cy="25.4" r="0.55" class="hole"/>
+<circle cx="22.86" cy="22.86" r="0.55" class="hole"/>
+<circle cx="22.86" cy="20.32" r="0.55" class="hole"/>
+<circle cx="22.86" cy="17.78" r="0.55" class="hole"/>
+<circle cx="22.86" cy="15.24" r="0.55" class="hole"/>
+<circle cx="22.86" cy="12.7" r="0.55" class="hole"/>
+<circle cx="22.86" cy="10.16" r="0.55" class="hole"/>
+<circle cx="20.32" cy="43.18" r="0.55" class="hole"/>
+<circle cx="20.32" cy="40.64" r="0.55" class="hole"/>
+<circle cx="20.32" cy="38.1" r="0.55" class="hole"/>
+<circle cx="20.32" cy="35.56" r="0.55" class="hole"/>
+<circle cx="20.32" cy="33.02" r="0.55" class="hole"/>
+<circle cx="20.32" cy="30.48" r="0.55" class="hole"/>
+<circle cx="20.32" cy="27.94" r="0.55" class="hole"/>
+<circle cx="20.32" cy="25.4" r="0.55" class="hole"/>
+<circle cx="20.32" cy="22.86" r="0.55" class="hole"/>
+<circle cx="20.32" cy="20.32" r="0.55" class="hole"/>
+<circle cx="20.32" cy="17.78" r="0.55" class="hole"/>
+<circle cx="20.32" cy="15.24" r="0.55" class="hole"/>
+<circle cx="20.32" cy="12.7" r="0.55" class="hole"/>
+<circle cx="20.32" cy="10.16" r="0.55" class="hole"/>
+<circle cx="17.78" cy="43.18" r="0.55" class="hole"/>
+<circle cx="17.78" cy="40.64" r="0.55" class="hole"/>
+<circle cx="17.78" cy="38.1" r="0.55" class="hole"/>
+<circle cx="17.78" cy="35.56" r="0.55" class="hole"/>
+<circle cx="17.78" cy="33.02" r="0.55" class="hole"/>
+<circle cx="17.78" cy="30.48" r="0.55" class="hole"/>
+<circle cx="17.78" cy="27.94" r="0.55" class="hole"/>
+<circle cx="17.78" cy="25.4" r="0.55" class="hole"/>
+<circle cx="17.78" cy="22.86" r="0.55" class="hole"/>
+<circle cx="17.78" cy="20.32" r="0.55" class="hole"/>
+<circle cx="17.78" cy="17.78" r="0.55" class="hole"/>
+<circle cx="17.78" cy="15.24" r="0.55" class="hole"/>
+<circle cx="17.78" cy="12.7" r="0.55" class="hole"/>
+<circle cx="17.78" cy="10.16" r="0.55" class="hole"/>
+<circle cx="15.24" cy="43.18" r="0.55" class="hole"/>
+<circle cx="15.24" cy="40.64" r="0.55" class="hole"/>
+<circle cx="15.24" cy="38.1" r="0.55" class="hole"/>
+<circle cx="15.24" cy="35.56" r="0.55" class="hole"/>
+<circle cx="15.24" cy="33.02" r="0.55" class="hole"/>
+<circle cx="15.24" cy="30.48" r="0.55" class="hole"/>
+<circle cx="15.24" cy="27.94" r="0.55" class="hole"/>
+<circle cx="15.24" cy="25.4" r="0.55" class="hole"/>
+<circle cx="15.24" cy="22.86" r="0.55" class="hole"/>
+<circle cx="15.24" cy="20.32" r="0.55" class="hole"/>
+<circle cx="15.24" cy="17.78" r="0.55" class="hole"/>
+<circle cx="15.24" cy="15.24" r="0.55" class="hole"/>
+<circle cx="15.24" cy="12.7" r="0.55" class="hole"/>
+<circle cx="15.24" cy="10.16" r="0.55" class="hole"/>
+<circle cx="12.7" cy="43.18" r="0.55" class="hole"/>
+<circle cx="12.7" cy="40.64" r="0.55" class="hole"/>
+<circle cx="12.7" cy="38.1" r="0.55" class="hole"/>
+<circle cx="12.7" cy="35.56" r="0.55" class="hole"/>
+<circle cx="12.7" cy="33.02" r="0.55" class="hole"/>
+<circle cx="12.7" cy="30.48" r="0.55" class="hole"/>
+<circle cx="12.7" cy="27.94" r="0.55" class="hole"/>
+<circle cx="12.7" cy="25.4" r="0.55" class="hole"/>
+<circle cx="12.7" cy="22.86" r="0.55" class="hole"/>
+<circle cx="12.7" cy="20.32" r="0.55" class="hole"/>
+<circle cx="12.7" cy="17.78" r="0.55" class="hole"/>
+<circle cx="12.7" cy="15.24" r="0.55" class="hole"/>
+<circle cx="12.7" cy="12.7" r="0.55" class="hole"/>
+<circle cx="12.7" cy="10.16" r="0.55" class="hole"/>
+<circle cx="10.16" cy="43.18" r="0.55" class="hole"/>
+<circle cx="10.16" cy="40.64" r="0.55" class="hole"/>
+<circle cx="10.16" cy="38.1" r="0.55" class="hole"/>
+<circle cx="10.16" cy="35.56" r="0.55" class="hole"/>
+<circle cx="10.16" cy="33.02" r="0.55" class="hole"/>
+<circle cx="10.16" cy="30.48" r="0.55" class="hole"/>
+<circle cx="10.16" cy="27.94" r="0.55" class="hole"/>
+<circle cx="10.16" cy="25.4" r="0.55" class="hole"/>
+<circle cx="10.16" cy="22.86" r="0.55" class="hole"/>
+<circle cx="10.16" cy="20.32" r="0.55" class="hole"/>
+<circle cx="10.16" cy="17.78" r="0.55" class="hole"/>
+<circle cx="10.16" cy="15.24" r="0.55" class="hole"/>
+<circle cx="10.16" cy="12.7" r="0.55" class="hole"/>
+<circle cx="10.16" cy="10.16" r="0.55" class="hole"/>
+<circle cx="7.62" cy="43.18" r="0.55" class="hole"/>
+<circle cx="7.62" cy="40.64" r="0.55" class="hole"/>
+<circle cx="7.62" cy="38.1" r="0.55" class="hole"/>
+<circle cx="7.62" cy="35.56" r="0.55" class="hole"/>
+<circle cx="7.62" cy="33.02" r="0.55" class="hole"/>
+<circle cx="7.62" cy="30.48" r="0.55" class="hole"/>
+<circle cx="7.62" cy="27.94" r="0.55" class="hole"/>
+<circle cx="7.62" cy="25.4" r="0.55" class="hole"/>
+<circle cx="7.62" cy="22.86" r="0.55" class="hole"/>
+<circle cx="7.62" cy="20.32" r="0.55" class="hole"/>
+<circle cx="7.62" cy="17.78" r="0.55" class="hole"/>
+<circle cx="7.62" cy="15.24" r="0.55" class="hole"/>
+<circle cx="7.62" cy="12.7" r="0.55" class="hole"/>
+<circle cx="7.62" cy="10.16" r="0.55" class="hole"/>
+<circle cx="43.18" cy="43.18" r="0.55" class="hole"/>
+<circle cx="43.18" cy="40.64" r="0.55" class="hole"/>
+<circle cx="43.18" cy="38.1" r="0.55" class="hole"/>
+<circle cx="43.18" cy="35.56" r="0.55" class="hole"/>
+<circle cx="43.18" cy="33.02" r="0.55" class="hole"/>
+<circle cx="43.18" cy="30.48" r="0.55" class="hole"/>
+<circle cx="43.18" cy="27.94" r="0.55" class="hole"/>
+<circle cx="43.18" cy="25.4" r="0.55" class="hole"/>
+<circle cx="43.18" cy="22.86" r="0.55" class="hole"/>
+<rect x="48.83" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="49.78" cy="2.54" r="0.5" class="pin"/><circle cx="49.78" cy="5.08" r="0.5" class="hole"/>
+<text x="49.78" y="1.04" class="plab use" transform="rotate(-90 49.78 1.04)" text-anchor="start">SCL</text>
+<rect x="46.29" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="47.24" cy="2.54" r="0.5" class="pin"/><circle cx="47.24" cy="5.08" r="0.5" class="hole"/>
+<text x="47.24" y="1.04" class="plab" transform="rotate(-90 47.24 1.04)" text-anchor="start">SDA</text>
+<rect x="43.75" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="44.7" cy="2.54" r="0.5" class="pin"/><circle cx="44.7" cy="5.08" r="0.5" class="hole"/>
+<text x="44.7" y="1.04" class="plab" transform="rotate(-90 44.7 1.04)" text-anchor="start">AREF</text>
+<rect x="41.209999999999994" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="42.16" cy="2.54" r="0.5" class="pin"/><circle cx="42.16" cy="5.08" r="0.5" class="hole"/>
+<text x="42.16" y="1.04" class="plab use" transform="rotate(-90 42.16 1.04)" text-anchor="start">GND</text>
+<rect x="38.669999999999995" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="39.62" cy="2.54" r="0.5" class="pin"/><circle cx="39.62" cy="5.08" r="0.5" class="hole"/>
+<text x="39.62" y="1.04" class="plab use" transform="rotate(-90 39.62 1.04)" text-anchor="start">D13</text>
+<rect x="36.129999999999995" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="37.08" cy="2.54" r="0.5" class="pin"/><circle cx="37.08" cy="5.08" r="0.5" class="hole"/>
+<text x="37.08" y="1.04" class="plab use" transform="rotate(-90 37.08 1.04)" text-anchor="start">D12</text>
+<rect x="33.589999999999996" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="34.54" cy="2.54" r="0.5" class="pin"/><circle cx="34.54" cy="5.08" r="0.5" class="hole"/>
+<text x="34.54" y="1.04" class="plab use" transform="rotate(-90 34.54 1.04)" text-anchor="start">D11</text>
+<rect x="31.05" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="32.0" cy="2.54" r="0.5" class="pin"/><circle cx="32.0" cy="5.08" r="0.5" class="hole"/>
+<text x="32.0" y="1.04" class="plab use" transform="rotate(-90 32.0 1.04)" text-anchor="start">D10</text>
+<rect x="28.51" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="29.46" cy="2.54" r="0.5" class="pin"/><circle cx="29.46" cy="5.08" r="0.5" class="hole"/>
+<text x="29.46" y="1.04" class="plab use" transform="rotate(-90 29.46 1.04)" text-anchor="start">D9</text>
+<rect x="25.970000000000002" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="26.92" cy="2.54" r="0.5" class="pin"/><circle cx="26.92" cy="5.08" r="0.5" class="hole"/>
+<text x="26.92" y="1.04" class="plab" transform="rotate(-90 26.92 1.04)" text-anchor="start">D8</text>
+<rect x="21.91" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="22.86" cy="2.54" r="0.5" class="pin"/><circle cx="22.86" cy="5.08" r="0.5" class="hole"/>
+<text x="22.86" y="1.04" class="plab" transform="rotate(-90 22.86 1.04)" text-anchor="start">D7</text>
+<rect x="19.37" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="20.32" cy="2.54" r="0.5" class="pin"/><circle cx="20.32" cy="5.08" r="0.5" class="hole"/>
+<text x="20.32" y="1.04" class="plab" transform="rotate(-90 20.32 1.04)" text-anchor="start">D6</text>
+<rect x="16.830000000000002" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="17.78" cy="2.54" r="0.5" class="pin"/><circle cx="17.78" cy="5.08" r="0.5" class="hole"/>
+<text x="17.78" y="1.04" class="plab" transform="rotate(-90 17.78 1.04)" text-anchor="start">D5</text>
+<rect x="14.290000000000001" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="15.24" cy="2.54" r="0.5" class="pin"/><circle cx="15.24" cy="5.08" r="0.5" class="hole"/>
+<text x="15.24" y="1.04" class="plab" transform="rotate(-90 15.24 1.04)" text-anchor="start">D4</text>
+<rect x="11.75" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="12.7" cy="2.54" r="0.5" class="pin"/><circle cx="12.7" cy="5.08" r="0.5" class="hole"/>
+<text x="12.7" y="1.04" class="plab use" transform="rotate(-90 12.7 1.04)" text-anchor="start">D3</text>
+<rect x="9.21" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="10.16" cy="2.54" r="0.5" class="pin"/><circle cx="10.16" cy="5.08" r="0.5" class="hole"/>
+<text x="10.16" y="1.04" class="plab use" transform="rotate(-90 10.16 1.04)" text-anchor="start">D2</text>
+<rect x="6.67" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="7.62" cy="2.54" r="0.5" class="pin"/><circle cx="7.62" cy="5.08" r="0.5" class="hole"/>
+<text x="7.62" y="1.04" class="plab" transform="rotate(-90 7.62 1.04)" text-anchor="start">D1</text>
+<rect x="4.13" y="1.59" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="5.08" cy="2.54" r="0.5" class="pin"/><circle cx="5.08" cy="5.08" r="0.5" class="hole"/>
+<text x="5.08" y="1.04" class="plab" transform="rotate(-90 5.08 1.04)" text-anchor="start">D0</text>
+<rect x="39.69" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="40.64" cy="50.8" r="0.5" class="pin"/><circle cx="40.64" cy="48.26" r="0.5" class="hole"/>
+<text x="40.64" y="52.34" class="plab" transform="rotate(-90 40.64 52.34)" text-anchor="end">NC</text>
+<rect x="37.15" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="38.1" cy="50.8" r="0.5" class="pin"/><circle cx="38.1" cy="48.26" r="0.5" class="hole"/>
+<text x="38.1" y="52.34" class="plab" transform="rotate(-90 38.1 52.34)" text-anchor="end">IOREF</text>
+<rect x="34.61" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="35.56" cy="50.8" r="0.5" class="pin"/><circle cx="35.56" cy="48.26" r="0.5" class="hole"/>
+<text x="35.56" y="52.34" class="plab" transform="rotate(-90 35.56 52.34)" text-anchor="end">RST</text>
+<rect x="32.07" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="33.02" cy="50.8" r="0.5" class="pin"/><circle cx="33.02" cy="48.26" r="0.5" class="hole"/>
+<text x="33.02" y="52.34" class="plab use" transform="rotate(-90 33.02 52.34)" text-anchor="end">3.3V</text>
+<rect x="29.53" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="30.48" cy="50.8" r="0.5" class="pin"/><circle cx="30.48" cy="48.26" r="0.5" class="hole"/>
+<text x="30.48" y="52.34" class="plab" transform="rotate(-90 30.48 52.34)" text-anchor="end">5V</text>
+<rect x="26.990000000000002" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="27.94" cy="50.8" r="0.5" class="pin"/><circle cx="27.94" cy="48.26" r="0.5" class="hole"/>
+<text x="27.94" y="52.34" class="plab use" transform="rotate(-90 27.94 52.34)" text-anchor="end">GND</text>
+<rect x="24.45" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="25.4" cy="50.8" r="0.5" class="pin"/><circle cx="25.4" cy="48.26" r="0.5" class="hole"/>
+<text x="25.4" y="52.34" class="plab use" transform="rotate(-90 25.4 52.34)" text-anchor="end">GND</text>
+<rect x="21.91" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="22.86" cy="50.8" r="0.5" class="pin"/><circle cx="22.86" cy="48.26" r="0.5" class="hole"/>
+<text x="22.86" y="52.34" class="plab" transform="rotate(-90 22.86 52.34)" text-anchor="end">VIN</text>
+<rect x="16.830000000000002" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="17.78" cy="50.8" r="0.5" class="pin"/><circle cx="17.78" cy="48.26" r="0.5" class="hole"/>
+<text x="17.78" y="52.34" class="plab" transform="rotate(-90 17.78 52.34)" text-anchor="end">A0</text>
+<rect x="14.290000000000001" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="15.24" cy="50.8" r="0.5" class="pin"/><circle cx="15.24" cy="48.26" r="0.5" class="hole"/>
+<text x="15.24" y="52.34" class="plab" transform="rotate(-90 15.24 52.34)" text-anchor="end">A1</text>
+<rect x="11.75" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="12.7" cy="50.8" r="0.5" class="pin"/><circle cx="12.7" cy="48.26" r="0.5" class="hole"/>
+<text x="12.7" y="52.34" class="plab" transform="rotate(-90 12.7 52.34)" text-anchor="end">A2</text>
+<rect x="9.21" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="10.16" cy="50.8" r="0.5" class="pin"/><circle cx="10.16" cy="48.26" r="0.5" class="hole"/>
+<text x="10.16" y="52.34" class="plab" transform="rotate(-90 10.16 52.34)" text-anchor="end">A3</text>
+<rect x="6.67" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="7.62" cy="50.8" r="0.5" class="pin"/><circle cx="7.62" cy="48.26" r="0.5" class="hole"/>
+<text x="7.62" y="52.34" class="plab" transform="rotate(-90 7.62 52.34)" text-anchor="end">A4</text>
+<rect x="4.13" y="47.309999999999995" width="1.9" height="4.4399999999999995" rx="0.95" class="pad"/>
+<circle cx="5.08" cy="50.8" r="0.5" class="pin"/><circle cx="5.08" cy="48.26" r="0.5" class="hole"/>
+<text x="5.08" y="52.34" class="plab" transform="rotate(-90 5.08 52.34)" text-anchor="end">A5</text>
+<rect x="25.4" y="5.08" width="25.4" height="17.78" rx="1.2" class="part fram ghost"/>
+<text x="38.1" y="14.77" class="pname gh" text-anchor="middle">FRAM</text>
+<circle cx="48.26" cy="20.32" r="0.62" class="ppin n-3V3"/>
+<circle cx="45.72" cy="20.32" r="0.62" class="ppin n-nc"/>
+<circle cx="43.18" cy="20.32" r="0.62" class="ppin n-GND"/>
+<circle cx="40.64" cy="20.32" r="0.62" class="ppin n-SCK"/>
+<circle cx="38.1" cy="20.32" r="0.62" class="ppin n-MISO"/>
+<circle cx="35.56" cy="20.32" r="0.62" class="ppin n-MOSI"/>
+<circle cx="33.02" cy="20.32" r="0.62" class="ppin n-CS"/>
+<rect x="33.02" y="25.4" width="25.4" height="21.59" rx="1.2" class="part rtc ghost"/>
+<text x="45.72" y="36.995" class="pname gh" text-anchor="middle">RTC</text>
+<circle cx="35.56" cy="43.18" r="0.62" class="ppin n-GND"/>
+<circle cx="35.56" cy="40.64" r="0.62" class="ppin n-3V3"/>
+<circle cx="35.56" cy="38.1" r="0.62" class="ppin n-SDA"/>
+<circle cx="35.56" cy="35.56" r="0.62" class="ppin n-SCL"/>
+<circle cx="35.56" cy="33.02" r="0.62" class="ppin n-SQW"/>
+<rect x="3.2" y="5.36" width="19.0" height="19.0" rx="1.2" class="part bme ghost"/>
+<text x="12.7" y="15.66" class="pname gh" text-anchor="middle">BME688</text>
+<circle cx="17.78" cy="22.86" r="0.62" class="ppin n-3V3"/>
+<circle cx="15.24" cy="22.86" r="0.62" class="ppin n-SDA"/>
+<circle cx="12.7" cy="22.86" r="0.62" class="ppin n-SCL"/>
+<circle cx="10.16" cy="22.86" r="0.62" class="ppin n-nc"/>
+<circle cx="7.62" cy="22.86" r="0.62" class="ppin n-GND"/>
+<rect x="2.54" y="25.4" width="25.4" height="22.86" rx="1.2" class="part scd ghost"/>
+<text x="15.24" y="37.63" class="pname gh" text-anchor="middle">SCD41 socket</text>
+<circle cx="10.16" cy="27.94" r="0.62" class="ppin n-3V3"/>
+<circle cx="12.7" cy="27.94" r="0.62" class="ppin n-nc"/>
+<circle cx="15.24" cy="27.94" r="0.62" class="ppin n-GND"/>
+<circle cx="17.78" cy="27.94" r="0.62" class="ppin n-SCL"/>
+<circle cx="20.32" cy="27.94" r="0.62" class="ppin n-SDA"/>
+<line x1="58.42" y1="12.7" x2="58.42" y2="15.24" class="w n-DQ br"/>
+<line x1="55.88" y1="12.7" x2="55.88" y2="15.24" class="w n-3V3 br"/>
+<polyline points="40.64,20.32 39.62,5.08" class="w n-SCK"/>
+<polyline points="38.1,20.32 37.08,5.08" class="w n-MISO"/>
+<polyline points="35.56,20.32 34.54,5.08" class="w n-MOSI"/>
+<polyline points="33.02,20.32 32.0,5.08" class="w n-CS"/>
+<polyline points="12.7,22.86 12.7,5.08" class="w n-SCL"/>
+<polyline points="15.24,22.86 10.16,5.08" class="w n-SDA"/>
+<polyline points="20.32,27.94 15.24,22.86" class="w n-SDA"/>
+<polyline points="17.78,27.94 12.7,22.86" class="w n-SCL"/>
+<polyline points="35.56,38.1 20.32,27.94" class="w n-SDA"/>
+<polyline points="35.56,35.56 19.08,30.84 17.78,27.94" class="w n-SCL"/>
+<polyline points="35.56,33.02 29.98,23.34 29.46,5.08" class="w n-SQW"/>
+<polyline points="43.18,40.64 35.56,40.64" class="w n-3V3"/>
+<polyline points="43.18,25.4 48.26,20.32" class="w n-3V3"/>
+<polyline points="43.18,22.86 17.78,22.86" class="w n-3V3"/>
+<polyline points="33.02,48.26 10.16,27.94" class="w n-3V3"/>
+<polyline points="55.88,12.7 48.26,20.32" class="w n-3V3"/>
+<polyline points="43.18,20.32 42.16,5.08" class="w n-GND"/>
+<polyline points="35.56,43.18 27.94,48.26" class="w n-GND"/>
+<polyline points="15.24,27.94 7.62,22.86" class="w n-GND"/>
+<polyline points="53.34,12.7 42.16,5.08" class="w n-GND"/>
+<polyline points="58.42,12.7 49.78,5.08" class="w n-DQ"/>
+<line x1="35.56" y1="33.02" x2="43.18" y2="33.02" class="lead"/>
+<rect x="36.97" y="32.22" width="4.8" height="1.6" rx="0.8" class="res"/>
+<text x="37.77" y="33.42" class="pinl dk" text-anchor="end">R1</text>
+<circle cx="40.64" cy="20.32" r="0.6" class="joint"/>
+<circle cx="39.62" cy="5.08" r="0.6" class="joint"/>
+<circle cx="38.1" cy="20.32" r="0.6" class="joint"/>
+<circle cx="37.08" cy="5.08" r="0.6" class="joint"/>
+<circle cx="35.56" cy="20.32" r="0.6" class="joint"/>
+<circle cx="34.54" cy="5.08" r="0.6" class="joint"/>
+<circle cx="33.02" cy="20.32" r="0.6" class="joint"/>
+<circle cx="32.0" cy="5.08" r="0.6" class="joint"/>
+<circle cx="12.7" cy="22.86" r="0.6" class="joint"/>
+<circle cx="12.7" cy="5.08" r="0.6" class="joint"/>
+<circle cx="15.24" cy="22.86" r="0.6" class="joint"/>
+<circle cx="10.16" cy="5.08" r="0.6" class="joint"/>
+<circle cx="20.32" cy="27.94" r="0.6" class="joint"/>
+<circle cx="17.78" cy="27.94" r="0.6" class="joint"/>
+<circle cx="35.56" cy="38.1" r="0.6" class="joint"/>
+<circle cx="35.56" cy="35.56" r="0.6" class="joint"/>
+<circle cx="35.56" cy="33.02" r="0.6" class="joint"/>
+<circle cx="29.46" cy="5.08" r="0.6" class="joint"/>
+<circle cx="43.18" cy="40.64" r="0.6" class="joint"/>
+<circle cx="35.56" cy="40.64" r="0.6" class="joint"/>
+<circle cx="43.18" cy="25.4" r="0.6" class="joint"/>
+<circle cx="48.26" cy="20.32" r="0.6" class="joint"/>
+<circle cx="43.18" cy="22.86" r="0.6" class="joint"/>
+<circle cx="17.78" cy="22.86" r="0.6" class="joint"/>
+<circle cx="33.02" cy="48.26" r="0.6" class="joint"/>
+<circle cx="10.16" cy="27.94" r="0.6" class="joint"/>
+<circle cx="55.88" cy="12.7" r="0.6" class="joint"/>
+<circle cx="43.18" cy="20.32" r="0.6" class="joint"/>
+<circle cx="42.16" cy="5.08" r="0.6" class="joint"/>
+<circle cx="35.56" cy="43.18" r="0.6" class="joint"/>
+<circle cx="27.94" cy="48.26" r="0.6" class="joint"/>
+<circle cx="15.24" cy="27.94" r="0.6" class="joint"/>
+<circle cx="7.62" cy="22.86" r="0.6" class="joint"/>
+<circle cx="53.34" cy="12.7" r="0.6" class="joint"/>
+<circle cx="58.42" cy="12.7" r="0.6" class="joint"/>
+<circle cx="49.78" cy="5.08" r="0.6" class="joint"/>
+<circle cx="43.18" cy="33.02" r="0.6" class="joint"/>
+<text x="44.28" y="34.92" class="pinl dk" text-anchor="start">H</text>
+<text x="44.18" y="42.34" class="pinl dk" text-anchor="start" transform="rotate(-90 44.18 42.34)">IOREF 3.3 V</text>
+</svg>
+    <figcaption><b>Underside</b>, mirrored as you see it when the shield is flipped left to right. Use insulated wire for every wire (for example 30 AWG wire-wrap wire). The short thick bars are solder bridges.</figcaption>
+  </figure>
+</div>
+<div class="legend">
+  <span><span class="sw n-3V3"></span>3.3 V</span><span><span class="sw n-GND"></span>GND</span>
+  <span><span class="sw n-SDA"></span>SDA</span><span><span class="sw n-SCL"></span>SCL</span>
+  <span><span class="sw n-SQW"></span>RTC 1 Hz</span><span><span class="sw n-SCK"></span>SPI</span><span><span class="sw n-DQ"></span>1-Wire</span>
+</div>
+
+<div class="cols">
+<section>
+  <h2>Underside wires</h2>
+  <div class="tbl"><table>
+    <thead><tr><th>Net</th><th>From, to</th><th style="text-align:right">mm</th></tr></thead>
+    <tbody>
+<tr><td><span class="sw n-SCK"></span>SPI</td><td>FRAM SCK to D13</td><td class="num">15</td></tr>
+<tr><td><span class="sw n-MISO"></span>SPI</td><td>FRAM MISO to D12</td><td class="num">15</td></tr>
+<tr><td><span class="sw n-MOSI"></span>SPI</td><td>FRAM MOSI to D11</td><td class="num">15</td></tr>
+<tr><td><span class="sw n-CS"></span>SPI</td><td>FRAM CS to D10</td><td class="num">15</td></tr>
+<tr><td><span class="sw n-SDA"></span>SDA</td><td>BME688 SDA to D2</td><td class="num">18</td></tr>
+<tr><td><span class="sw n-SDA"></span>SDA</td><td>SCD41 socket SDA to BME688 SDA</td><td class="num">7</td></tr>
+<tr><td><span class="sw n-SDA"></span>SDA</td><td>RTC SDA to SCD41 socket SDA</td><td class="num">18</td></tr>
+<tr><td><span class="sw n-SCL"></span>SCL</td><td>BME688 SCL to D3</td><td class="num">18</td></tr>
+<tr><td><span class="sw n-SCL"></span>SCL</td><td>SCD41 socket SCL to BME688 SCL</td><td class="num">7</td></tr>
+<tr><td><span class="sw n-SCL"></span>SCL</td><td>RTC SCL to SCD41 socket SCL</td><td class="num">20</td></tr>
+<tr><td><span class="sw n-SQW"></span>1 Hz</td><td>RTC SQW to D9</td><td class="num">29</td></tr>
+<tr><td><span class="sw n-DQ"></span>1-Wire</td><td>probe DQ to GPIO 15 (the SCL pad)</td><td class="num">12</td></tr>
+<tr><td><span class="sw n-3V3"></span>3.3 V</td><td>IOREF strip to RTC VCC</td><td class="num">8</td></tr>
+<tr><td><span class="sw n-3V3"></span>3.3 V</td><td>IOREF strip to FRAM VIN</td><td class="num">7</td></tr>
+<tr><td><span class="sw n-3V3"></span>3.3 V</td><td>IOREF strip to BME688 2-6V, along the FRAM&#x27;s lower edge</td><td class="num">25</td></tr>
+<tr><td><span class="sw n-3V3"></span>3.3 V</td><td>3.3V pin to SCD41 socket VIN</td><td class="num">31</td></tr>
+<tr><td><span class="sw n-3V3"></span>3.3 V</td><td>probe 3.3 V to FRAM VIN</td><td class="num">11</td></tr>
+<tr><td><span class="sw n-GND"></span>GND</td><td>FRAM GND to the header GND pad</td><td class="num">15</td></tr>
+<tr><td><span class="sw n-GND"></span>GND</td><td>RTC GND to a power-header GND pin</td><td class="num">9</td></tr>
+<tr><td><span class="sw n-GND"></span>GND</td><td>SCD41 socket GND to BME688 GND (on the GND rail)</td><td class="num">9</td></tr>
+<tr><td><span class="sw n-GND"></span>GND</td><td>probe GND to the header GND pad</td><td class="num">14</td></tr>
+<tr><td><span class="sw n-SQW"></span>1 Hz</td><td>R1 4.7 kΩ lying flat from RTC SQW to the IOREF strip (the RTC's SQW output is open drain)</td><td class="num">7.6</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note" style="margin-top:8px">The four crossings: BME688 SDA over SCL under the BME688; the RTC's SDA and SCL over each other on their way to the socket; the 3.3 V wire to the BME688 over the 1 Hz wire; the RTC's GND over the socket's 3.3 V. Probe corner: R2 4.7 kΩ stands between the 1-Wire and 3.3 V columns; solder bridges join each column's two pads.</p>
+</section>
+<section>
+  <h2>GPIO map</h2>
+  <div class="tbl"><table>
+    <thead><tr><th>Signal</th><th>Shield pad</th><th>GPIO</th></tr></thead>
+    <tbody>
+<tr><td>I2C SDA, SCL: RTC, BME688, SCD41 (I2C controller)</td><td class="mono">D2, D3</td><td class="mono">2, 3</td></tr>
+<tr><td>RTC 1 Hz (PLIC source 41)</td><td class="mono">D9</td><td class="mono">9</td></tr>
+<tr><td>FRAM CS, MOSI, MISO, SCK (SPI controller)</td><td class="mono">D10–D13</td><td class="mono">10–13</td></tr>
+<tr><td>DS18B20 1-Wire</td><td class="mono">SCL</td><td class="mono">15</td></tr>
+<tr><td>Free</td><td class="mono">D0, D1, D4–D8, SDA</td><td class="mono">0, 1, 4–8, 14</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note" style="margin-top:8px">The FRAM's WP and HOLD do not reach the FPGA. The SCD41 at I2C address 0x62 needs no GPIO.</p>
+</section>
+</div>
+
+<div class="cols">
+<section>
+  <h2>Check before soldering</h2>
+  <ul class="plain">
+    <li><b>IOREF.</b> Before wiring, measure 3.3 V between the IOREF strip and GND with the shield on the board.</li>
+    <li><b>SCD41 heat.</b> The plugged-in SCD41 sits 1 mm below the BME688. In periodic mode it dissipates tens of milliwatts, which warms the BME688. Its low-power periodic mode cuts that to a few milliwatts.</li>
+    <li><b>SCD41 supply.</b> 3.3 V on VIN, never 5 V: the board's I2C pull-ups can be jumpered to VIN.</li>
+    <li><b>Height.</b> On the female header the SCD41's top stands about 17 mm above the shield, and the RTC with its coin cell about 8 mm. Check that both clear the LT24.</li>
+    <li><b>Mounting holes.</b> The BME688 and the SCD41 reach over the shield's two right-hand mounting holes. That only matters if a standoff goes in them.</li>
+    <li><b>Sockets.</b> The FRAM's top edge is 1.3 mm from the digital header's socket bodies; the SCD41's lower edge is 1.3 mm from the power header's.</li>
+  </ul>
+</section>
+<section>
+  <h2>Assembly order</h2>
+  <ol class="steps">
+    <li>Solder the stacking sockets, every pin fitted.</li>
+    <li>Fit the CR1220 in the RTC. Cut the FRAM's header strip to 7 pins, VIN to CS.</li>
+    <li>FRAM face up, pin row at its bottom edge, VIN in the fourth hole from the left of the upper grid's bottom row.</li>
+    <li>BME688 face up, pins along its lower edge, GND in the GND rail.</li>
+    <li>RTC face up, pins down its right edge, in the third column of the lower grid from the left, the board over the SOIC footprint.</li>
+    <li>The SCD41's 5-pin female header, two rows below the BME688's pins, its right-hand pin (VIN) under the BME688's NC.</li>
+    <li>R2 and the probe's three wires in the top-left corner; R1 on the underside.</li>
+    <li>The 21 underside wires, shortest first.</li>
+    <li>Before plugging in: check that 3.3 V to GND is open.</li>
+  </ol>
+</section>
+</div>
+</div>
+</html>

@@ -3,7 +3,15 @@ NAME    = tst_i2s
 
 # Load MARCH and toolchain configuration from auto-generated file (based on RTL config)
 MARCH_CONFIG_FILE = ../../../sim/rtl_sim/run/march_config.sh
-ifneq ($(wildcard $(MARCH_CONFIG_FILE)),)
+# march_config.sh is written from the RTL by the bitstream build and the simulation; it is
+# generated here when absent (a prebuilt bitstream), so the firmware matches the core.
+MARCH_RTL_FILE    = ../../../rtl/verilog/arvern_fpga.v
+MARCH_GEN         = ../../../sim/rtl_sim/bin/gen_march_config.sh
+ifneq ($(shell test -f $(MARCH_CONFIG_FILE) && echo y),y)
+    $(info Generating $(MARCH_CONFIG_FILE) from $(MARCH_RTL_FILE))
+    $(shell $(MARCH_GEN) $(MARCH_RTL_FILE) $(MARCH_CONFIG_FILE) >/dev/null)
+endif
+ifeq ($(shell test -f $(MARCH_CONFIG_FILE) && echo y),y)
     MARCH_STD  := $(shell bash -c 'source $(MARCH_CONFIG_FILE) && echo $$MARCH_STD')
     MARCH_COMP := $(shell bash -c 'source $(MARCH_CONFIG_FILE) && echo $$MARCH_COMP')
     MABI       := $(shell bash -c 'source $(MARCH_CONFIG_FILE) && echo $${MABI:-ilp32}')
@@ -12,14 +20,7 @@ ifneq ($(wildcard $(MARCH_CONFIG_FILE)),)
     OBJDUMP    := $(shell bash -c 'source $(MARCH_CONFIG_FILE) && echo $$TC_OBJDUMP')
     OBJSIZE    := $(shell bash -c 'source $(MARCH_CONFIG_FILE) && echo $$TC_SIZE')
 else
-    $(warning march_config.sh not found, using default values)
-    MARCH_STD  = rv32i
-    MARCH_COMP = rv32ic
-    MABI       = ilp32
-    CC         = riscv64-unknown-elf-gcc
-    OBJCOPY    = riscv64-unknown-elf-objcopy
-    OBJDUMP    = riscv64-unknown-elf-objdump
-    OBJSIZE    = riscv64-unknown-elf-size
+    $(error $(MARCH_CONFIG_FILE) not found and not generated: check $(MARCH_GEN))
 endif
 
 # Optimization level for test firmware. Overridable so a source-level debug
@@ -103,17 +104,22 @@ PORT     ?=
 BAUD     ?= 400000
 PORT_ARG  = $(if $(PORT),-p $(PORT),)
 BAUD_ARG  = $(if $(BAUD),-b $(BAUD),)
+# The loader re-arms the UART DTM with a 0x00 sent at BREAK_BAUD (9 bit-times low).
+# The low must outlast the DTM break window, 30.97 ms at 33.854 MHz: the tool
+# default (300 baud, 30 ms) is too short, 150 baud gives 60 ms.
+BREAK_BAUD ?= 150
+BREAK_ARG   = --break-baud $(BREAK_BAUD)
 
 # --- I2C link (USB-ISS adapter) knobs ---
 # Requires an FPGA built with the I2C DTM (DTM_TYPE=2). I2C_PORT auto-detects the
 # sole USB serial port if empty (connect only the USB-ISS). I2C_ADDR is the DTM's
 # 7-bit target address (i2c_addr_i strap; reference build = 0x30). I2C_SPEED is the
-# SCL bus clock: 100k / 400k / 1000k (higher = faster loads/debug; the DTM keeps up
-# past 1 MHz). Example:
+# SCL bus clock: 100k or 400k. 400k is the maximum at the 33.854 MHz system clock
+# (the I2C DTM needs f_clk >= 40 x f_SCL). Example:
 #   make run-i2c I2C_PORT=/dev/cu.usbmodemXXXX I2C_ADDR=0x30 I2C_SPEED=400k
 I2C_PORT     ?=
 I2C_ADDR     ?= 0x30
-I2C_SPEED    ?= 1000k
+I2C_SPEED    ?= 400k
 I2C_PORT_ARG  = $(if $(I2C_PORT),-p $(I2C_PORT),)
 I2C_ARGS      = --transport i2c $(I2C_PORT_ARG) --i2c-addr $(I2C_ADDR) --i2c-speed $(I2C_SPEED)
 
@@ -175,10 +181,10 @@ run-jtag: ${NAME}.elf check-loader
 	${ARVERN_LOADER} ${JTAG_ARGS} $<
 
 run-uart: ${NAME}.elf check-loader
-	${ARVERN_LOADER} ${PORT_ARG} ${BAUD_ARG} $<
+	${ARVERN_LOADER} ${PORT_ARG} ${BAUD_ARG} ${BREAK_ARG} $<
 
 run-uart-usbiss: ${NAME}.elf check-loader
-	${ARVERN_LOADER} ${UART_ISS_ARGS} $<
+	${ARVERN_LOADER} ${UART_ISS_ARGS} ${BREAK_ARG} $<
 
 run-i2c: ${NAME}.elf check-loader
 	${ARVERN_LOADER} ${I2C_ARGS} $<
@@ -205,10 +211,10 @@ debug-jtag: ${NAME}.elf check-gui
 	${ARVERN_GUI} --transport jtag $<
 
 debug-uart: ${NAME}.elf check-gui
-	${ARVERN_GUI} ${PORT_ARG} ${BAUD_ARG} $<
+	${ARVERN_GUI} ${PORT_ARG} ${BAUD_ARG} ${BREAK_ARG} $<
 
 debug-uart-usbiss: ${NAME}.elf check-gui
-	${ARVERN_GUI} ${UART_ISS_ARGS} $<
+	${ARVERN_GUI} ${UART_ISS_ARGS} ${BREAK_ARG} $<
 
 debug-i2c: ${NAME}.elf check-gui
 	${ARVERN_GUI} ${I2C_ARGS} $<

@@ -48,6 +48,32 @@ wire              ADC_SCK;
 wire              ADC_SDI;
 reg               ADC_SDO;
 
+// LT24 touch panel (AD7843 model on GPIO_0)
+reg               tch_touch;        // the panel is touched
+reg        [11:0] tch_x;            // X result of the touch ADC
+reg        [11:0] tch_y;            // Y result of the touch ADC
+wire       [31:0] tch_conv_cnt;     // conversions completed by the touch ADC
+wire        [7:0] tch_last_ctrl;    // last control word it latched
+
+// Air-quality sensors on the Arduino header (models of the breakouts)
+reg               sens_en;          // breakouts connected: their pulled-up lines high when released
+reg               sens_ds_en;       // DS18B20 connected
+reg               sens_sda_hold;    // the bench holds SDA low (a stuck target)
+reg               sens_bat_low;     // the RTC's backup cell is low
+reg        [15:0] sens_ds_temp;     // DS18B20 temperature, 1/16 C
+wire              sens_sda_rtc;     // the RTC pulls SDA low
+wire              sens_sda_bme;     // the BME688 pulls SDA low
+wire              sens_clkout;      // the RTC pulls INT1/CLKOUT low
+wire              sens_miso;
+wire              sens_miso_oe;
+wire              sens_dq;          // the DS18B20 pulls DQ low
+wire       [31:0] sens_rtc_err, sens_rtc_sec;
+wire       [31:0] sens_bme_err, sens_bme_meas;
+wire        [7:0] sens_bme_res_heat, sens_bme_gas_wait;
+wire       [31:0] sens_fram_err, sens_fram_wr;
+wire       [31:0] sens_ds_err, sens_ds_conv;
+wire        [7:0] sens_ds_cmd;
+
 // Testbench variables
 integer           idx;
 integer           error;
@@ -137,10 +163,20 @@ initial
 
      ADC_SDO            = 1'b1;     // ADC
 
+     tch_touch          = 1'b0;     // Touch panel: not touched
+     tch_x              = 12'h000;
+     tch_y              = 12'h000;
+
      gpio_tb_val        = 26'h0;    // GPIO pins: released, pulled down
      gpio_tb_en         = 26'h0;
      ard_tb_val         = 16'h0;    // Arduino GPIO pins: released, pulled down
      ard_tb_en          = 16'h0;
+
+     sens_en            = 1'b0;     // Air-quality sensors: disconnected
+     sens_ds_en         = 1'b0;
+     sens_sda_hold      = 1'b0;
+     sens_bat_low       = 1'b0;
+     sens_ds_temp       = 16'h0000;
   end
 
 
@@ -159,6 +195,95 @@ generate
      assign ARDUINO_IO[gp] = (ard_tb_en[gp] & ~dut.gpio_ard_oe[gp]) ? ard_tb_val[gp] : 1'bz;
   end
 endgenerate
+
+
+//
+// LT24 touch ADC on GPIO_0: PENIRQ_N [0], DOUT [1], BUSY [2], DIN [3],
+// DCLK [4], CS_N [34]. PENIRQ_N has its 10K pull-up on the module; DOUT and
+// BUSY float while CS_N is high (bench pull-ups keep them defined: Verilator
+// takes one pull direction per vector).
+//----------------------------------
+pullup   pu_tch_penirq (GPIO_0[0]);
+pullup   pu_tch_dout   (GPIO_0[1]);
+pullup   pu_tch_busy   (GPIO_0[2]);
+
+ad7843_model u_ad7843 (
+     .clk_i           ( FPGA_CLK1_50    ),
+     .touch_i         ( tch_touch       ),
+     .x_i             ( tch_x           ),
+     .y_i             ( tch_y           ),
+     .aux_i           ( 12'h000         ),
+     .cs_n_i          ( GPIO_0[34]      ),
+     .dclk_i          ( GPIO_0[4]       ),
+     .din_i           ( GPIO_0[3]       ),
+     .dout_o          ( GPIO_0[1]       ),
+     .busy_o          ( GPIO_0[2]       ),
+     .penirq_n_o      ( GPIO_0[0]       ),
+     .conv_cnt_o      ( tch_conv_cnt    ),
+     .last_ctrl_o     ( tch_last_ctrl   )
+);
+
+
+//
+// Air-quality sensors on the Arduino header, wired as on the sensor shield:
+// PCF8523 RTC and BME688 on I2C (SDA on D2 [2], SCL on D3 [3]), the RTC's
+// INT1/CLKOUT on D9 [9], MB85RS2MTA FRAM on SPI (CS_N [10], SI [11], SO [12],
+// SCK [13]) with WP_N and HOLD_N pulled up on the breakout, DS18B20 on 1-Wire
+// (DQ on the SCL pin [15]). The pulled-up lines are resolved here instead of with
+// pull-ups (Verilator takes one pull direction per vector and the vector has
+// pull-downs): while the breakouts are connected and the DUT releases a line,
+// the bench drives it low if a model (or sens_sda_hold) pulls it low, high
+// otherwise.
+//----------------------------------
+assign ARDUINO_IO[2]  = (sens_en & ~dut.gpio_ard_oe[2])  ? ~(sens_sda_rtc | sens_sda_bme | sens_sda_hold) : 1'bz;
+assign ARDUINO_IO[3]  = (sens_en & ~dut.gpio_ard_oe[3])  ? 1'b1 : 1'bz;
+assign ARDUINO_IO[9]  = (sens_en & ~dut.gpio_ard_oe[9])  ? ~sens_clkout : 1'bz;
+assign ARDUINO_IO[15] = (sens_en & ~dut.gpio_ard_oe[15]) ? ~sens_dq     : 1'bz;
+assign ARDUINO_IO[12] = sens_miso_oe ? sens_miso : 1'bz;
+
+i2c_pcf8523_model #(.TICK_NS (2000000)) u_pcf8523 (
+     .en_i            ( sens_en         ),
+     .scl_i           ( ARDUINO_IO[3]   ),
+     .sda_i           ( ARDUINO_IO[2]   ),
+     .sda_low_o       ( sens_sda_rtc    ),
+     .clkout_low_o    ( sens_clkout     ),
+     .bat_low_i       ( sens_bat_low    ),
+     .err_cnt_o       ( sens_rtc_err    ),
+     .sec_cnt_o       ( sens_rtc_sec    )
+);
+
+i2c_bme688_model #(.MEAS_NS (200000)) u_bme688 (
+     .en_i            ( sens_en         ),
+     .scl_i           ( ARDUINO_IO[3]   ),
+     .sda_i           ( ARDUINO_IO[2]   ),
+     .sda_low_o       ( sens_sda_bme    ),
+     .err_cnt_o       ( sens_bme_err    ),
+     .meas_cnt_o      ( sens_bme_meas   ),
+     .last_res_heat_o ( sens_bme_res_heat ),
+     .last_gas_wait_o ( sens_bme_gas_wait )
+);
+
+spi_mb85rs_model u_mb85rs (
+     .en_i            ( sens_en         ),
+     .cs_n_i          ( ARDUINO_IO[10]  ),
+     .sck_i           ( ARDUINO_IO[13]  ),
+     .mosi_i          ( ARDUINO_IO[11]  ),
+     .miso_o          ( sens_miso       ),
+     .miso_oe_o       ( sens_miso_oe    ),
+     .wp_n_i          ( 1'b1            ),
+     .err_cnt_o       ( sens_fram_err   ),
+     .wr_byte_cnt_o   ( sens_fram_wr    )
+);
+
+ow_ds18b20_model #(.CONV_NS (1000000)) u_ds18b20 (
+     .en_i            ( sens_ds_en      ),
+     .dq_i            ( ARDUINO_IO[15]  ),
+     .dq_low_o        ( sens_dq         ),
+     .temp_i          ( sens_ds_temp    ),
+     .err_cnt_o       ( sens_ds_err     ),
+     .conv_cnt_o      ( sens_ds_conv    ),
+     .last_cmd_o      ( sens_ds_cmd     )
+);
 
 
 //

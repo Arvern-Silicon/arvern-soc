@@ -26,6 +26,7 @@
 #include "ahb_aclint.h"
 #include "usb_hid.h"
 #include "tang_video.h"
+#include "tang_menu.h"
 
 #define FRAME_W  320
 #define FRAME_H  200
@@ -115,6 +116,15 @@ static int             nsurf;
 
 int SDL_Init(Uint32 flags) { (void) flags; board_start(); return 0; }
 void SDL_Quit(void) {}
+
+/* The game's Quit (syscalls.c _exit): the GPU's last copy done, back to the boot menu */
+void arv_quit(void)
+{
+    tty_puts("wolf3d: quit\n");
+    (void) blns_gpu_wait(&blns);
+    tang_return_to_menu();
+}
+
 const char *SDL_GetError(void) { return ""; }
 SDL_bool SDL_SetHint(const char *name, const char *value) { (void) name; (void) value; return SDL_TRUE; }
 
@@ -135,11 +145,22 @@ SDL_Texture *SDL_CreateTexture(SDL_Renderer *r, Uint32 f, int a, int w, int h) {
 void SDL_DestroyTexture(SDL_Texture *t) { (void) t; }
 int SDL_UpdateTexture(SDL_Texture *t, const SDL_Rect *r, const void *p, int pitch) { (void) t; (void) r; (void) p; (void) pitch; return 0; }
 int SDL_RenderCopy(SDL_Renderer *r, SDL_Texture *t, const SDL_Rect *s, const SDL_Rect *d) { (void) r; (void) t; (void) s; (void) d; return 0; }
+#ifdef SIM_PERF
+/* The bench's performance reporter (perf_marks.v): trace_mark, the present
+ * count, at each present; trace_wait 1 / 0 around a delay (SDL_Delay) */
+volatile uint32_t trace_mark;
+volatile uint32_t trace_wait;
+#endif
+
 /* Every presented frame: the real time since the previous one (raw machine
  * timer, independent of the simulation build's faster game clock), on the TTY */
 void SDL_RenderPresent(SDL_Renderer *r)
 {
     static uint32_t t0;
+#ifdef SIM_PERF
+    static uint32_t presents;
+    trace_mark = ++presents;
+#endif
     uint32_t t = aclint_mtime_lo(&aclint);
     uint32_t ms = (t - t0) / (BOARD_MTIME_HZ / 1000u);
     char buf[16], *p = buf + sizeof(buf);
@@ -407,8 +428,14 @@ Uint32 SDL_GetTicks(void)
 void SDL_Delay(Uint32 ms)
 {
     Uint32 t0 = SDL_GetTicks();
+#ifdef SIM_PERF
+    trace_wait = 1u;
+#endif
     while (SDL_GetTicks() - t0 < ms)
         ;
+#ifdef SIM_PERF
+    trace_wait = 0u;
+#endif
 }
 
 /*------------------------------- input ------------------------------------*/

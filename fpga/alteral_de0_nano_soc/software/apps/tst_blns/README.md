@@ -1,6 +1,6 @@
-# tst_blns — Belenos graphic controller smoke test
+# tst_blns — Belenos graphics controller smoke test
 
-A bare-metal check of the Belenos graphic controller on this board, usable both in
+A bare-metal check of the Belenos graphics controller on this board, usable both in
 the board-level simulation (`sim/rtl_sim/run/run tst_blns`) and on the hardware.
 
 ## What it does
@@ -14,7 +14,7 @@ the board-level simulation (`sim/rtl_sim/run/run tst_blns`) and on the hardware.
    the `REFR_DONE` interrupt on the core's platform IRQ 0 (`mip[16]`, `BOARD_IRQ_BELENOS`).
 5. On the board, keeps the panel refreshed from the Belenos period timer (40 ms).
 
-6. Checks the GPU features of Belenos 0.1.0-preview (the classic persona), each drawn into
+6. Checks the GPU features of the Belenos `classic` persona, each drawn into
    the VRAM after the frame shown and read back, or read back from the registers:
    - **10 lines** in x/y mode: horizontal, vertical and diagonal, the end pixel left
      out (`no_last`), a dash pattern with its gaps skipped and drawn in a gap colour;
@@ -35,7 +35,7 @@ the board-level simulation (`sim/rtl_sim/run/run tst_blns`) and on the hardware.
      checked again.
 
 The LEDs give the verdict: `0xA5` pass, `0xE0 | step` failure at that step
-(1 ID, 2 configuration, 3–4 VRAM, 5–7 interrupt, 9 frame counter, fence and
+(1 ID, 2 configuration or panel set-up, 3–4 VRAM, 5–7 interrupt, 9 frame counter, fence and
 palette flip, 10–15 the GPU features above; the failed sub-check in `blns_check`).
 
 Built with `-DSIMULATION` (the `run` script does it), the frame is 8 × 2 pixels and

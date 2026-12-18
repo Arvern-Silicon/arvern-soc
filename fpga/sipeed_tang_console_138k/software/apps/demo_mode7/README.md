@@ -11,7 +11,8 @@ fixed-point step per pixel.
 | 2 rotozoom | 2 | the ground texture turns and zooms over the whole screen | every row steps by k · (cos a, sin a); the next row starts k · (−sin a, cos a) further on |
 
 The logo's circuit traces cycle through palette rotation (`LUT_ROT`). **KEY[1]** skips to
-the next scene; **SW[0]** holds the current one; **SW[2]** shows the CPU load on the LEDs.
+the next scene.
+Select + Start on a USB gamepad: back to the boot menu.
 
 ## Texture and memory
 
@@ -19,7 +20,7 @@ The ground is one 256 × 256 texture: a power of two, so the coordinates wrap an
 texture tiles to the horizon for free. It is built at start-up — grass fields, speckles,
 roads that join across the tile edges, a pond, and the aRVern logo painted from its run
 tables (`../demo_arvern_logo/logo_data.h`) with GPU spans — straight into the VRAM area of
-frame 1 (64 KB of its 127.5 KB). The 64 × 64 logo sprite sits after it, then two command lists.
+frame 1 (64 KB of its 127.5 KB). The first command list sits after it, then the 64 × 64 logo sprite and the second command list.
 
 So the picture has a single frame buffer: each frame is drawn in the gap after a refresh, in
 VRAM row order ahead of the panel scan: the sky and the haze, then bands of 32 rows, each its
@@ -35,7 +36,7 @@ the frame being sent; the two lists are used in turn.
 The music ([`score.py`](score.py)), in D at 140 bpm, has a section per scene: an
 up-tempo racing theme over an octave bass (flight), then arpeggios turning in contrary
 motion over a pedal bass (rotozoom). The demo kit plays it on the sound output the boot menu
-selected ([`../../lib/demo_kit/README.md`](../../lib/demo_kit/README.md)).
+selected ([`../../lib/demo_kit/README.md`](https://arvern-silicon.com/docs/soc/demo_kit/)).
 
 ## Build and run
 
@@ -44,9 +45,14 @@ make            # demo_mode7.elf / .ihex
 make run        # load over the JTAG DTM (see the Makefile for UART / I2C)
 ```
 
+The demo is linked for the SDRAM (`link.ld`): `make run` loads it there over the
+debugger and starts it at its entry point. For the [boot menu](../boot_menu/README.md),
+put it on the microSD card with
+[`../boot_menu/tools/sd_install.py`](../boot_menu/tools/sd_install.py).
+
 The board-level simulation (`-DSIMULATION`) runs both scenes shortened, then the LEDs
-show `0xA5`; its frames come from a much shorter refresh gap, so the lower part of the
-ground may show the previous frame there (not on the board).
+show `0xA5`. The simulated refresh gap is much shorter, so the lower part of the ground
+may show the previous frame (this does not happen on the board).
 
 ```
 cd ../../../sim/rtl_sim/run

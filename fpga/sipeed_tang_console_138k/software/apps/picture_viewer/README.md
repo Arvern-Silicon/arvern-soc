@@ -5,7 +5,7 @@ Shows the JPEG, PNG, GIF, BMP and QOI pictures of the microSD card's
 the HDMI monitor), each fitted to 480 x 272 at 16 bits a pixel, centred on
 black; an animated GIF plays. The cross-toolchain and ISA are read from the
 RTL-generated `march_config.sh`, so the build always matches the core you
-synthesized.
+synthesised.
 
 ## Using it
 
@@ -44,8 +44,8 @@ name and the reason on the screen; the next one is a key press away.
   kept: each screen pixel the average of the source area it covers, a
   source pixel on its edge counted by the part inside (a box filter, no
   division in the pixel loops). A smaller one grows by the largest whole
-  factor that fits; a JPEG the memory made the decoder reduce below its fit
-  grows back to it smoothly instead (bilinear). The RGB565 pixels take a 4 x 4 ordered dither (tables:
+  factor that fits; a JPEG that the decoder had to reduce below its fit, for
+  lack of memory, grows back to it smoothly instead (bilinear). The RGB565 pixels take a 4 x 4 ordered dither (tables:
   no clamping in the pixel loop). Frames (GIF, interlaced PNG) are drawn
   with the nearest source pixel, their transparent pixels left as they are.
 - **JPEG**. Huffman decoding with a 9-bit look-ahead, and a combined table
@@ -63,8 +63,9 @@ name and the reason on the screen; the next one is a key press away.
   needs, and which of the others are non-zero (for the refinement scans),
   for every block until its last scan. When they do not fit in the memory,
   the chroma goes to luma's reduction, then both to a further one; at 1/8
-  a block keeps its DC term alone and the AC scans are skipped (about
-  2000 x 1100 fits). A larger file is drawn at 1/8 from its first scan
+  a block keeps its DC term alone and the AC scans are skipped (with the
+  16 MB work area a 4K picture decodes at its own reduction, and the DC
+  terms alone of about 350 megapixels fit). A larger file is drawn at 1/8 from its first scan
   alone (every component's DC, less its last refinement bits), the later
   scans not read: any size shows, quickly, at the resolution of an 8 x 8
   block.
@@ -75,14 +76,14 @@ name and the reason on the screen; the next one is a key press away.
   passes refine.
 - **GIF**. LZW decoding straight onto the screen, a row at a time; an
   animation's frames follow their delays while the picture is shown.
-- **Memory**. The decoders take their working memory from a 96 KB block of
-  the SRAM and from the program memory after the program image, up to the
-  boot menu's launch routine (about 100 KB). The information bar saves the
-  pixels it covers in the VRAM after the frame.
+- **Memory**. The decoders take their working memory from a 96 KB pool
+  and from a 16 MB area after `.bss`, both in the SDRAM
+  ([`link.ld`](link.ld)). The information bar saves the pixels it covers
+  in the VRAM after the frame.
 - **The GPU** (Belenos). It clears the screen (a fill), saves and restores
   the pixels under the information bar (copies) and draws the text (colour
   expansions of the 8 x 16 font, the glyphs pushed behind the command from
-  the program memory), the same pixels as the CPU would; the decoders'
+  the SDRAM), the same pixels as the CPU would; the decoders'
   output and the bar's darkening are the CPU's, and wait for the GPU first.
 
 Decoding time (instructions on spike, RV32E, at the 1.22 cycles an
@@ -93,8 +94,8 @@ instruction measured in simulation for the audio decoders):
 | JPEG 480 x 272, 4:2:0 | about 0.6 s |
 | JPEG 1920 x 1080 (decoded at 1/4) | 1.6 to 2.4 s |
 | JPEG 4096 x 2160, 3.4 MB (decoded at 1/8) | about 13 s |
-| progressive JPEG 1920 x 1080 (at 1/8, grown back) | about 1.2 s |
-| progressive JPEG 4096 x 2160 (its first scan) | about 1.7 s |
+| progressive JPEG 1920 x 1080, 420 KB (decoded at 1/4) | about 7 s |
+| progressive JPEG 4096 x 2160, 4 MB (decoded at 1/8) | about 4 s |
 | PNG 517 x 301, RGB | about 2.1 s |
 | PNG 800 x 600, RGBA | about 4.6 s |
 | GIF 400 x 250 | about 0.6 s |
@@ -102,7 +103,8 @@ instruction measured in simulation for the audio decoders):
 | QOI 480 x 272 | about 0.5 s |
 
 The time of a large JPEG is its Huffman decoding (every coefficient has to
-be read, whatever the reduction).
+be read, whatever the reduction); that of a progressive file is the
+decoding of every scan, the refinements included.
 
 ## Build
 
@@ -119,7 +121,7 @@ card.
 From the boot menu: put the app on the card with
 [`../boot_menu/tools/sd_install.py`](../boot_menu/tools/sd_install.py)
 (`sd_install.py picture_viewer.elf CARD --name VIEWER --title "Picture
-viewer"`). Over the J-Link: `make run`.
+viewer"`). Over the debugger: `make run`.
 
 ## Simulation
 

@@ -1,6 +1,6 @@
 # demo_text: SHA-1 of the sync-point panel images, in order (soc_regress.py --bless)
-e345959c843decc3d7c612c7347e793a2c2ae9a0  fb_57.hex
-d96d6995bc06927ca50baa07a1dd1bcbdc7fd94e  fb_72.hex
-4457c09cde51e550ad911a310aeb94ac8b00854d  fb_88.hex
-e480723434345da74aff8b6db05779e8d65fcf01  fb_104.hex
-24285ddfe928905f779fa4883b9566578cc35120  fb_115.hex
+6f47c38a6d59e24a6ed9e69c840f741d444ee137  fb_58.hex
+d96d6995bc06927ca50baa07a1dd1bcbdc7fd94e  fb_73.hex
+4457c09cde51e550ad911a310aeb94ac8b00854d  fb_89.hex
+e480723434345da74aff8b6db05779e8d65fcf01  fb_105.hex
+41b8a57b02439fe3d854d5f4dfa55b1828b9afa7  fb_116.hex

@@ -1,14 +1,22 @@
+/*
+ * Linker script for demo_audio (Tang Console 138K): the program in the SDRAM
+ *
+ *   SDRAM  0x40000000  code, read-only data, .data and .bss (the image the boot
+ *                      menu loads from APP.BIN, or the bench preloads; cached)
+ *   SRAM   0x80000000  the stack (32 KB scratch SRAM)
+ *
+ */
+
 ENTRY(_start)
 
 MEMORY
 {
-    ROM  (rx)  : ORIGIN = 0x20000000, LENGTH = 160K
-    SRAM (rw)  : ORIGIN = 0x80000000, LENGTH = 128K
+    SDRAM (rwx) : ORIGIN = 0x40000000, LENGTH = 32M
+    SRAM  (rw)  : ORIGIN = 0x80000000, LENGTH = 32K
 }
 
 SECTIONS
 {
-    /* Code and read-only data go to ROM */
     .text : {
         . = ALIGN(4);
         KEEP(*(.init))
@@ -16,9 +24,9 @@ SECTIONS
         *(.rodata*)
         *(.srodata*)
         . = ALIGN(4);
-    } > ROM
+    } > SDRAM
 
-    /* Initialized data: runtime location in SRAM, load image in ROM */
+    /* Initialized data: in place in the loaded image (nothing to copy) */
     .data : {
         . = ALIGN(4);
         _data_start = .;
@@ -26,9 +34,9 @@ SECTIONS
         *(.sdata*)
         . = ALIGN(4);
         _data_end = .;
-    } > SRAM AT > ROM
+    } > SDRAM
 
-    /* Uninitialized data (zeroed by startup.S) in SRAM */
+    /* Uninitialized data (zeroed by startup.S) */
     .bss (NOLOAD) : {
         . = ALIGN(4);
         _bss_start = .;
@@ -37,13 +45,12 @@ SECTIONS
         *(COMMON)
         . = ALIGN(4);
         _bss_end = .;
-    } > SRAM
+    } > SDRAM
 
-    /* Stack region (initial SP = top of this region) */
+    /* The stack: the whole scratch SRAM (initial SP = its top) */
     .stack (NOLOAD) : {
-        . = ALIGN(4);
-        . += 4K;
-        . = ALIGN(4);
+        _stack_start = .;
+        . = ORIGIN(SRAM) + LENGTH(SRAM);
         _stack_end = .;
     } > SRAM
 
@@ -52,10 +59,13 @@ SECTIONS
         *(.note*)
     }
 
-    /* Startup symbols (consumed by startup.S) */
-    __romdatastart    = LOADADDR(.data);   /* init values in ROM            */
-    __datastart       = ADDR(.data);       /* runtime location in SRAM      */
-    __romdatacopysize = SIZEOF(.data);     /* bytes to copy ROM -> SRAM     */
+    /* Startup symbols (consumed by startup.S): .data is loaded in place */
+    __romdatastart    = LOADADDR(.data);
+    __datastart       = ADDR(.data);
+    __romdatacopysize = 0;
     __bssstart        = _bss_start;
     __bssend          = _bss_end;
+    __rom_end         = LOADADDR(.data) + SIZEOF(.data);  /* the end of the program image */
+    /* The last megabyte holds the boot menu (../boot_menu/link.ld) */
+    ASSERT(_bss_end <= ORIGIN(SDRAM) + LENGTH(SDRAM) - 1M, "the program does not fit below the boot menu")
 }

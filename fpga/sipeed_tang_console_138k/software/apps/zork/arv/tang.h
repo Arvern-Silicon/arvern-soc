@@ -30,7 +30,14 @@ uint32_t arv_mtime(void);
 uint32_t arv_time_hz(void);
 void     arv_board_start(void);
 void     arv_board_poll(void);                 /* while waiting for a key */
+#ifdef SIM_PERF
+/* The bench's performance reporter (perf_marks.v): trace_mark, the turn
+ * count, at each line input (con_read_line); trace_wait 1 / 0 around a key
+ * wait (without SIM_PERF: trace_mark counts arv_board_poll's calls) */
+extern volatile uint32_t trace_mark, trace_wait;
+#endif
 void     arv_halt(void) __attribute__((noreturn));
+void     arv_quit(void);                       /* back to the boot menu */
 int      arv_chdir(const char *path);
 
 #define PAD_UP      0x001u

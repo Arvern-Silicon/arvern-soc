@@ -6,7 +6,7 @@ Belenos GPU: per-channel gradients, x/y coordinates, the clip window, spans, tex
 | Scene | LEDs | What happens |
 |---|---|---|
 | 1 dashboard | 1 | gradient background and title bar, three rounded cards with shadows; a progress bar and its value, a level meter, three buttons pressed in turn |
-| 2 equalizer | 2 | 16 bars coloured by their height on screen (green, yellow, red) with falling peaks |
+| 2 equaliser | 2 | 16 bars coloured by their height on screen (green, yellow, red) with falling peaks |
 | 3 colour | 3 | a red × green square at an animated blue, the blue slider, a cursor with the colour under it and its hex value |
 | 4 monitor | 4 | a line chart of two signals (load, temperature) scrolling by a pixel a frame over a dashed grid and a red limit line, and a wireframe gauge of the newest load: a ring, ticks coloured by zone, a segmented value arc and a triangle needle, its reading below |
 
@@ -19,9 +19,9 @@ CPU load on the LEDs.
   gradient at 16 bpp (`SET_GRAD_RGB` steps, `SET_GRAD` with `RGB`): each RGB565 field of the
   fill colour is stepped on its own and saturated, along the rows or along the run.
 - **Rounded cards and buttons**: the corner rows are spans of their own colour (the ramp's
-  value at that row, computed as the GPU computes it), the middle one gradient fill; the
+  value at that row, computed as the GPU computes it), the middle part one gradient fill; the
   shadow is the same shape, dark, 4 pixels down and right.
-- **Coloured by height**: a bar of the equalizer, or the level meter, is the whole ramp clipped
+- **Coloured by height**: a bar of the equaliser, or the level meter, is the whole ramp clipped
   to its extent by the clip window, so its colour depends on the height on screen; the
   background above a bar is the background's own ramp, clipped the same way. The GPU starts a
   trimmed ramp at the right phase.
@@ -31,7 +31,7 @@ CPU load on the LEDs.
   limit line has opaque dashes (the gaps drawn in a dark red: `opaque`, `bg`); the signals,
   the dial's ring and the value arc are polylines (`blns_gpu_polyline_xy`: each joint drawn
   once, the pattern's phase carried round the arc, 3 on, 1 off); the needle is a closed
-  triangle, the panels' frames and the hub rectangle outlines. Points are in 1/16 pixel, so
+  triangle, and the panels' frames and the hub are rectangle outlines. Points are in 1/16 pixel, so
   the chart scrolls by whole pixels between samples 4 pixels apart.
 - **Text**: the 1 bpp console font of `../demo_text`, one `EXEC_EXPAND` per character.
 - **Frames**: every frame records its drawing into a command list; the GPU waits for the end
@@ -41,8 +41,8 @@ CPU load on the LEDs.
 - **Memory**: one 320 × 240 frame at 16 bpp takes all the VRAM but 10 KB, which hold the font
   and the command list. The picture has a single frame buffer, drawn just after each refresh.
 
-The demo needs a Belenos build with `BLNS_CFG` [30] (`GPU_CMD2`); on an older bitstream it
-shows a message instead.
+The demo needs a Belenos build with the GPU (`BLNS_CFG` [17], `GPU`); on a bitstream without it,
+it shows a message instead.
 
 ## Build and run
 

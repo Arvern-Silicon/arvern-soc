@@ -44,8 +44,8 @@ make run        # load over the JTAG DTM (see the Makefile for UART / I2C)
 ```
 
 The board-level simulation (`-DSIMULATION`) runs the three scenes shortened, four steps a
-frame, then the LEDs show `0xA5`; its refresh gap is much shorter than on the board, so a
-frame may show part of the previous composition there.
+frame, then the LEDs show `0xA5`. Its refresh gap is much shorter than on the board, so a
+simulated frame may show part of the previous composition.
 
 ```
 cd ../../../sim/rtl_sim/run

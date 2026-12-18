@@ -45,8 +45,8 @@ python3 prune.py /tmp/lvgl ../../apps/lvgl_demo      # rewrites src/ and include
 ```
 
 [`prune.py`](prune.py) compiles every source of the checkout with the application's
-`lv_conf.h` (`riscv-none-elf-gcc`, `-MMD`), keeps the files that produce symbols (less
-`DROP`) and the headers their dependency files list, and copies them here (only `src/` and
+`lv_conf.h` (`riscv-none-elf-gcc`, `-MMD`), keeps the files that produce symbols (minus the
+`DROP` list) and the headers their dependency files list, and copies them here (only `src/` and
 `include/` are replaced: this README, `prune.py` and the stand-ins stay); the checkout is
 only read. Then
 rebuild the application and compare its `size` with the previous one; update the version

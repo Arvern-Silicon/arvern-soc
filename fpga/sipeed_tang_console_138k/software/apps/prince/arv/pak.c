@@ -42,6 +42,7 @@ static unsigned    img_free_hint;
 static char   pack_names[24][13];
 static unsigned pack_count;
 static FIL    cur;
+static DWORD  cur_map[64];              /* the open pack's cluster map (fast seek) */
 static int    cur_file = -1;
 
 static uint32_t cache_top;
@@ -72,6 +73,10 @@ static int seek_file(int file, uint32_t off)
 		cur_file = -1;
 		if (f_open(&cur, pack_names[file], FA_READ) != FR_OK)
 			return -1;
+		cur_map[0] = sizeof(cur_map) / sizeof(cur_map[0]);
+		cur.cltbl = cur_map;                /* a seek then reads no FAT sector */
+		if (f_lseek(&cur, CREATE_LINKMAP) != FR_OK)
+			cur.cltbl = NULL;               /* too fragmented for the map: the FAT is walked */
 		cur_file = file;
 	}
 	return f_lseek(&cur, off) == FR_OK ? 0 : -1;

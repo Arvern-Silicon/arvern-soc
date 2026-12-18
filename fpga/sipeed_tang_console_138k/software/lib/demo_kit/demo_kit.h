@@ -36,6 +36,10 @@
 // Trace marker: every frame wait ends by storing the frame number into
 // trace_mark, which the simulation's instruction trace (asphalt.log) notes as
 // "# mark <n>" and can start and stop on (sim/rtl_sim/run/run -frames A:B).
+// With SIM_PERF (the simulation's perf builds), every frame wait begins by
+// storing 1 into trace_wait: the bench's performance reporter
+// (bench/verilog/perf_marks.v) counts the cycles from there to the next
+// trace_mark store as waiting, as the load meter does.
 //----------------------------------------------------------------------------
 #ifndef DEMO_KIT_H
 #define DEMO_KIT_H
@@ -70,6 +74,9 @@ typedef struct {
 
 extern demo_perf_t demo_perf[DEMO_SCENES_MAX];
 extern volatile uint32_t trace_mark;          // frame number, after each frame wait
+#ifdef SIM_PERF
+extern volatile uint32_t trace_wait;          // 1 at each frame wait's start (perf_marks.v)
+#endif
 extern bool        demo_meter_leds;           // load bar always on (no SW[2] needed)
 
 // Frame counts: the board runs at 60 frames per second; the simulation build

@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Floorplan constraints (CST) from the synthesized netlist.
 
-  gen_regions.py <netlist.vg> [--pins <posp>] [--pin-prefix P ...]
+  gen_regions.py <netlist.vg> [--loc <cst>] [--pins <posp>] [--pin-prefix P ...]
                  [--fence R[a:b]C[c:d]] [--fence-prefix P ...]
                  [--gfx R[a:b]C[c:d]]
 
+--loc    : keeps the INS_LOC lines of that CST whose instance is in the netlist
+           (a name the netlist no longer has is reported and dropped)
 --pins   : pins the BSRAMs whose names start with a --pin-prefix to the sites a
            reference build's post-place file (.posp) gives them
 --fence  : places every other cell whose name starts with a --fence-prefix in
@@ -17,6 +19,7 @@ import argparse, os, re, subprocess, sys
 
 ap = argparse.ArgumentParser()
 ap.add_argument('vg')
+ap.add_argument('--loc')
 ap.add_argument('--pins')
 ap.add_argument('--pin-prefix', nargs='*', default=['ahb_bus_system_inst/pmem_inst', 'ahb_bus_system_inst/sram'])
 ap.add_argument('--fence')
@@ -41,6 +44,17 @@ if a.pins:
         m = re.match(r'(\S+)\s+PLACE_(BSRAM_R\d+\[\d+\](?:\[[AB]\])?)', l)
         if m and m.group(1).startswith(tuple(a.pin_prefix)):
             pins[m.group(1)] = m.group(2)
+
+if a.loc:
+    names = set(l.split(' ', 1)[1] for l in flat if ' ' in l)
+    for l in open(a.loc):
+        m = re.match(r'\s*INS_LOC\s+"([^"]+)"\s+([^;]+);', l)
+        if not m:
+            continue
+        if m.group(1) in names:
+            pins[m.group(1)] = m.group(2).strip()
+        else:
+            print('gen_regions.py: %s: no instance %s' % (a.loc, m.group(1)), file=sys.stderr)
 
 fence, gfx = [], []
 for line in flat:

@@ -136,6 +136,23 @@ if {[info exists RTL_PARAM_ASYNC_RST_EN] && $RTL_PARAM_ASYNC_RST_EN == 0} {
 }
 
 # ---------------------------------------------------------------------------
+# INHERITED from arvern-belenos.
+#
+# The GPU command FIFO's storage (blns_gpu_fifo mem, tag_mem) and the DBI
+# driver's pixel FIFO storage (blns_dbi_fifo mem) carry no reset, so that the
+# FPGA maps them to LUT RAM: an entry is written before it is read, the head
+# reads 0 while the FIFO is empty, and a flush moves the pointers only.
+# ---------------------------------------------------------------------------
+waive_hdl -add blns_gpu_fifo_storage_no_reset \
+          -comment "blns_gpu_fifo mem, tag_mem: RAM-style storage arrays, unreset by design (flush moves pointers only)" \
+          -tag {CODING_FF_NO_RST_SET CODING_RST_ASYNC_FF} \
+          -filter {Signal=~*u_gpu/u_fifo/*mem*}
+waive_hdl -add blns_dbi_fifo_storage_no_reset \
+          -comment "blns_dbi_fifo mem: RAM-style storage array, unreset by design (an entry is written before it is read)" \
+          -tag {CODING_FF_NO_RST_SET CODING_RST_ASYNC_FF} \
+          -filter {Signal=~*blns_dbi_fifo_inst/mem*}
+
+# ---------------------------------------------------------------------------
 # INHERITED from arvern -- LANGUAGE_CHECK only, so gated on DO_LANG. Without
 # -lang these rules never run and an ungated waiver would report stale every
 # structural run.

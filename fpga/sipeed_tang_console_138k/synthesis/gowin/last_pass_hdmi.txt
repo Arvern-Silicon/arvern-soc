@@ -1,0 +1,9 @@
+# The last configuration that met timing for the hdmi build (0_create_bitstream.sh
+# builds it first; --recipe searches again). Gowin's place & route is
+# deterministic: the same design and configuration give the same result.
+place_option=4
+route_option=0
+seed=A5A50001
+seed_len=256
+sys_clk_fmax_mhz=34.300
+ram_loc=scripts/hdmi_ram_loc.cst, 34 sites applied

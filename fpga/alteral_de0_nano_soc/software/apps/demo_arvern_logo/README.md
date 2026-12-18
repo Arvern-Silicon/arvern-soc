@@ -1,7 +1,7 @@
 # demo_arvern_logo — the aRVern logo on Belenos
 
 The aRVern logo on the LT24 panel, in a loop of six scenes, each showing a feature of the
-Belenos graphic controller. It uses the Belenos driver library (`arvern-belenos/sw`), the
+Belenos graphics controller. It uses the Belenos driver library (`arvern-belenos/sw`), the
 ACLINT driver and the board support (`../../bsp`).
 
 The display is 320 × 240 at 8 bpp: two frames fill the VRAM back to back (F0 at pixel

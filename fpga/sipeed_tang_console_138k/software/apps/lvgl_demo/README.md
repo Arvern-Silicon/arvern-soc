@@ -36,12 +36,12 @@ link (as the other programs).
 LVGL renders in PARTIAL mode into two draw buffers in the VRAM after the 480 × 272 frame
 (8.25 KB each, through the VRAM window: the 17 KB the frame leaves, less the cursor's
 shape), and the GPU flush copies each finished area into the frame with one GPU `COPY`
-while LVGL renders the next one into the other buffer. Next to LVGL's software renderer,
+while LVGL renders the next one into the other buffer. Alongside LVGL's software renderer,
 the GPU draw unit of `lv_belenos.c` (`gpu_draw`) takes the draw tasks the GPU renders
 exactly as the software renderer does: opaque fills (the plain parts of rounded ones too),
 opaque borders, and opaque image or layer blits: from the VRAM, or pushed by the CPU
 through the GPU's immediate source when small images (at most 1024 pixels, whole rows)
-are in the SRAM or ROM. Text, arcs, anti-aliased edges, shadows and translucency stay on
+are in the SDRAM. Text, arcs, anti-aliased edges, shadows and translucency stay on
 the CPU (Tang builds have no GPU blending; `lv_belenos.h` gives the full list and why).
 The tasks the GPU takes are queued behind a fence; LVGL does not let the CPU draw over
 them until the fence has passed.
@@ -67,7 +67,7 @@ panel board with the hardware cursor, so every build renders the same 47 frames)
 
 The animated frame is the mean of frames 35–38 (the arc, the LED and the spinner move,
 about 2300 pixels in 4 areas); the GPU copies take about 0.1 ms of it. The GPU flush
-pays where an area is taller than its buffer (about 8 lines): LVGL renders it in strips,
+costs time where an area is taller than its buffer (about 8 lines): LVGL renders it in strips,
 each drawing every widget under it again, so the whole screen takes 275 ms instead of
 73 ms and dragging the slider (about 15 000 pixels a frame) 41 ms instead of 33 ms. The
 images are bit for bit the same in all four builds: every image held for two or more
@@ -77,8 +77,8 @@ three panel frames.
 
 Other builds (`DEFS=...`, `make clean` first; or `SIM_FW_DEFINES=...` for the simulation
 image): `-DLVGL_FLUSH_DIRECT` (DIRECT above: faster for large areas, but it flickers),
-`-DLVGL_FLUSH_CPU` (a 24-line SRAM buffer copied by the CPU; no GPU drawing, the GPU
-cannot read the SRAM), `-DLVGL_DRAW_SW` (no GPU draw unit). Simulation only:
+`-DLVGL_FLUSH_CPU` (a 24-line buffer in the SDRAM copied by the CPU; no GPU drawing, the GPU
+reads only the VRAM), `-DLVGL_DRAW_SW` (no GPU draw unit). Simulation only:
 `-DLVGL_SIM_LOCKSTEP` (LVGL's clock steps one refresh period per main-loop pass, so frame
 n is the same scene in every build; run the bench with `-D LVGL_LOCKSTEP` to save every
 panel frame). The demo shows no image: the GPU draw unit's image blits are measured on

@@ -1,0 +1,56 @@
+--- a/file.cpp
++++ b/file.cpp
+@@ -169,6 +169,10 @@
+ 		_impl = new zlibFile;
+ 		++mode;
+ 	}
++#else
++	if (mode[0] == 'z') {
++		++mode; // no zlib: the file is plain
++	}
+ #endif
+ 	if (!_impl) {
+ 		_impl = new stdFile;
+--- a/game.cpp
++++ b/game.cpp
+@@ -1549,7 +1549,7 @@
+ }
+ 
+ void Game::makeGameStateName(uint8 slot, char *buf) {
+-	sprintf(buf, "rs-level%d-%02d.state", _currentLevel + 1, slot);
++	sprintf(buf, "RS%d_%02d.SAV", _currentLevel + 1, slot); // 8.3 name
+ }
+ 
+ bool Game::saveGameState(uint8 slot) {
+--- a/util.cpp
++++ b/util.cpp
+@@ -21,6 +21,7 @@
+ 
+ uint16 g_debugMask;
+ 
++#ifndef NDEBUG
+ void debug(uint16 cm, const char *msg, ...) {
+ 	char buf[1024];
+ 	if (cm & g_debugMask) {
+@@ -32,6 +33,7 @@
+ 		fflush(stdout);
+ 	}
+ }
++#endif
+ 
+ void error(const char *msg, ...) {
+ 	char buf[1024];
+--- a/util.h
++++ b/util.h
+@@ -38,7 +38,11 @@
+ 
+ extern uint16 g_debugMask;
+ 
++#ifdef NDEBUG
++#define debug(cm, ...) ((void)0)
++#else
+ extern void debug(uint16 cm, const char *msg, ...);
++#endif
+ extern void error(const char *msg, ...);
+ extern void warning(const char *msg, ...);
+ 

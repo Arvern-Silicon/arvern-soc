@@ -1,9 +1,9 @@
-# demo_ogfx430 — openGFX430 graphic demo on Belenos
+# demo_ogfx430 — openGFX430 graphics demo on Belenos
 
 ## Origin
 
 [Belenos](https://github.com/Arvern-Silicon/arvern-belenos) is a branch of the openGFX430
-graphic controller, redesigned around a 32-bit datapath and AHB-Lite. openGFX430 came
+graphics controller, redesigned around a 32-bit datapath and AHB-Lite. openGFX430 came
 with a demo program that shows off each of its colour depths and drawing paths (CPU
 gates, GPU fills and copies, palettes, frame-pointer scrolling).
 
@@ -11,8 +11,8 @@ This application is that demo, ported to aRVern and Belenos with its structure a
 screens kept: one file per colour depth (`demo_<n>bpp.c`) and the same sequence of steps.
 `gfx_controller.c` provides the openGFX430-style helpers on top of the Belenos driver
 library, so the demo code reads as it did; the hardware access is what changed (see
-*Differences from the openGFX430 version* below). The name says where it comes from and
-keeps it apart from future Belenos demos.
+*Differences from the openGFX430 version* below). The name records its origin and sets
+it apart from the other Belenos demos.
 
 ## What it does
 
@@ -52,9 +52,8 @@ or build it into a bitstream: `synthesis/altera/0_create_bitstream.sh demo_ogfx4
 The board-level simulation builds the firmware with `-DSIMULATION` (500× shorter delays,
 continuous refresh), follows the five modes on an LT24 model and saves the panel image
 after every frame as `frame_log/fb_<n>.hex`, converted to `frame_log/fb_<n>.png` at the
-end of the run. It is
-long (about 180 frames); the board simulation uses Verilator by default (a few minutes;
-`VERILOG_SIMULATOR=iverilog` selects Icarus).
+end of the run. The run is long (about 180 frames, a few minutes under Verilator, the
+board simulation's default; `VERILOG_SIMULATOR=iverilog` selects Icarus).
 
 ```
 cd ../../../sim/rtl_sim/run
@@ -66,11 +65,11 @@ SIMULATION_DEFINES="-D NO_TIMEOUT" ./run demo_ogfx430 -nodump
 - Register access goes through the Belenos map (`gfx_controller.h`); the GPU helpers
   translate the openGFX430 configuration word (swaps, pixel operation) into Belenos
   `SET_*` / `EXEC_*` commands.
-- The CPU drawing of the 16 bpp page used gate 0, a hardware window walk. The DE0 build
-  has no Belenos gate (`GATE_NR = 0`), so `gfx_controller.c` walks the same window in
+- The CPU drawing of the 16 bpp page used gate 0, a hardware window walk. Belenos has
+  no gates, so `gfx_controller.c` walks the same window in
   software (`gate0_cfg/width/addr/data/read`: runs, swaps, one pixel per access) and writes
   through the VRAM window.
 - Timing uses the ACLINT driver (`arvern-ips/ahb_aclint/sw`, `mtime`) instead of
   Timer A and the watchdog interrupt; the panel is initialised once at boot instead of at every mode change.
-- The panel window is set once by software (CASET 0–239, PASET 0–319) and Belenos'
+- The panel window is set once by software (CASET 0–239, PASET 0–319) and Belenos's
   hardware window is left off, as required with `CL_SWAP`.

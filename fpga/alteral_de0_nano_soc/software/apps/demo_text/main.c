@@ -354,8 +354,8 @@ static void scene_credits(void)
              "aRVern RISC-V core + Belenos", R_ORANGE, 0, false, TXT_RIGHT);
     txt_draw(&font_sans, txt_at(F0, centre(&font_sans, "fonts: IBM Plex Sans"), 146),
              "fonts: IBM Plex Sans", R_WHITE, 0, false, TXT_RIGHT);
-    txt_draw(&font_mono, txt_at(F0, centre(&font_mono, "github.com/Arvern-Silicon"), 190),
-             "github.com/Arvern-Silicon", C_CYAN, 0, false, TXT_RIGHT);
+    txt_draw(&font_mono, txt_at(F0, centre(&font_mono, "arvern-silicon.com"), 190),
+             "arvern-silicon.com", C_CYAN, 0, false, TXT_RIGHT);
     for (unsigned f = 0; f < FRAMES(300u); f++) {
         blns_lut_rotate(&blns, G_CHROME, G_CHROME + 14u, (uint8_t) ((f / 2u) % 15u));
         if (scene_frame())

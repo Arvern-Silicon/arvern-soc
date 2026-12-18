@@ -59,7 +59,15 @@ uint32_t arv_mtime(void);                      /* the machine timer, BOARD_MTIME
 uint32_t arv_time_hz(void);                    /* the game clock's timer rate          */
 void     arv_board_start(void);
 void     arv_board_poll(void);                 /* HDMI hot plug, between frames        */
+#ifdef SIM_PERF
+/* The bench's performance reporter (perf_marks.v): trace_mark, the present
+ * count, at each present (arv_board_poll); trace_wait 1 / 0 around a wait
+ * for the game clock (TANG_WaitVBLs) */
+extern volatile uint32_t trace_mark, trace_wait;
+#endif
 void     arv_halt(void) __attribute__((noreturn));   /* the program stops          */
+void     arv_quit(void);                             /* back to the boot menu      */
+void     arv_exit(int code) __attribute__((noreturn));   /* 0: arv_quit, else halt */
 int      arv_chdir(const char *path);
 
 /* Controls: the gamepads' buttons (PAD_*, both ports ORed, plus those a

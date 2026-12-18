@@ -67,7 +67,14 @@ wire [10:0] ccsr_bank_o_unused;
 wire [63:0] ccsr_reg_sel_o_unused;
 wire [31:0] ccsr_wdata_o_unused;
 wire        ccsr_wen_o_unused;
+wire        ccsr_ren_o_unused;
 wire        lockup_o_unused;
+
+// Cache sideband (no cache on this board: CACHE_IF_EN=0, outputs read 0)
+wire        cache_inst_discard_o_unused;
+wire        cache_inst_inval_o_unused;
+wire        cache_data_clean_req_o_unused;
+wire        cache_data_wfi_clean_o_unused;
 
 // Debug status observation (not brought to board pins on this FPGA)
 wire        dbg_debug_mode_o_unused;
@@ -134,6 +141,14 @@ localparam  GPIO_ARD_NR = 16;
 wire [GPIO_ARD_NR-1:0] gpio_ard_in;
 wire [GPIO_ARD_NR-1:0] gpio_ard_out;
 wire [GPIO_ARD_NR-1:0] gpio_ard_oe;
+
+// LT24 touch ADC (AD7843, mapped to GPIO_0)
+wire        tch_sck;
+wire        tch_cs_n;
+wire        tch_mosi;
+wire        tch_miso;
+wire        tch_penirq_n;
+wire        tch_busy;
 
 
 //=============================================================================
@@ -273,6 +288,7 @@ parameter   ASYNC_RST_EN        =  1'b0;            // Reset architecture: 1=asy
 
 parameter   DEBUG_EN            =  1;               // External debug (RISC-V Debug 1.0): 0=absent, 1=present (DTM wrapper below)
 parameter   DM_TRIGGER_NR       =  2;               // Sdtrig hardware triggers (0-8, only meaningful when DEBUG_EN=1)
+parameter   CACHE_IF_EN         =  0;               // Cache sideband: 0=absent (no cache on this board)
 parameter   DTM_TYPE            =  0;               // DTM transport picked at build time: 0=JTAG, 1=UART, 2=I2C, 3=cJTAG
 parameter   IDCODE_BASE         =  28'h800_01F7;    // JTAG IDCODE[27:0]: mfg field [11:1] = Arvern Silicon's JEDEC
                                                     // The version field [31:28] is NOT here -- it is a port
@@ -299,7 +315,8 @@ arvern   #(.RV32E_EN            ( RV32E_EN               ),
            .SINGLE_CYCLE_BRANCH ( SINGLE_CYCLE_BRANCH    ),
            .ASYNC_RST_EN        ( ASYNC_RST_EN           ),
            .DEBUG_EN            ( DEBUG_EN               ),
-           .DM_TRIGGER_NR       ( DM_TRIGGER_NR          )) dut (
+           .DM_TRIGGER_NR       ( DM_TRIGGER_NR          ),
+           .CACHE_IF_EN         ( CACHE_IF_EN            )) dut (
 
 // AHB CLOCK & RESET
     .hclk_i                    ( clk_50mhz               ),
@@ -343,6 +360,7 @@ arvern   #(.RV32E_EN            ( RV32E_EN               ),
     .ccsr_reg_sel_o            ( ccsr_reg_sel_o_unused   ),
     .ccsr_wdata_o              ( ccsr_wdata_o_unused     ),
     .ccsr_wen_o                ( ccsr_wen_o_unused       ),
+    .ccsr_ren_o                ( ccsr_ren_o_unused       ),
 
 // EXTERNAL DEBUG (RISC-V Debug 1.0) - DMI slave + status; inert when DEBUG_EN=0
     .data_hmaster_o            ( data_hmaster            ),
@@ -383,7 +401,15 @@ arvern   #(.RV32E_EN            ( RV32E_EN               ),
     .time_val_i                ( aclint_time_val         ),
 
 // PLATFORM EVENTS (ZIHPM)
-    .hpm_platform_events_i     (  8'h00                  )
+    .hpm_platform_events_i     (  8'h00                  ),
+
+// CACHE SIDEBAND (no cache on this board)
+    .cache_inst_discard_o      ( cache_inst_discard_o_unused   ),
+    .cache_inst_inval_o        ( cache_inst_inval_o_unused     ),
+    .cache_data_wbuf_empty_i   (  1'b1                         ),
+    .cache_data_clean_req_o    ( cache_data_clean_req_o_unused ),
+    .cache_data_clean_ack_i    (  1'b0                         ),
+    .cache_data_wfi_clean_o    ( cache_data_wfi_clean_o_unused )
 
 );
 
@@ -662,6 +688,7 @@ ahb_bus_system #(.ROM_SIZE(ROM_SIZE), .SRAM_NX_SIZE(SRAM_NX_SIZE), .VRAM_WORDS(B
     .hclk_i                    ( clk_50mhz                 ),
     .hresetn_i                 ( hresetn                   ),
     .hclk_en_o                 ( system_hclk_en            ),
+    .dbg_stoptime_i            ( dbg_stoptime              ),  // MTIME held while halted with dcsr.stoptime
 
 // EXECUTABLE AHB BUS MANAGER INTERFACE
     .m_x_haddr_i               ( inst_haddr                ),
@@ -757,7 +784,15 @@ ahb_bus_system #(.ROM_SIZE(ROM_SIZE), .SRAM_NX_SIZE(SRAM_NX_SIZE), .VRAM_WORDS(B
 // GPIO (Arduino header)
     .gpio_ard_i                ( gpio_ard_in               ),
     .gpio_ard_o                ( gpio_ard_out              ),
-    .gpio_ard_oe_o             ( gpio_ard_oe               )
+    .gpio_ard_oe_o             ( gpio_ard_oe               ),
+
+// TOUCH CONTROLLER (LT24 touch ADC)
+    .tch_sck_o                 ( tch_sck                   ),
+    .tch_cs_n_o                ( tch_cs_n                  ),
+    .tch_mosi_o                ( tch_mosi                  ),
+    .tch_miso_i                ( tch_miso                  ),
+    .tch_penirq_n_i            ( tch_penirq_n              ),
+    .tch_busy_i                ( tch_busy                  )
 );
 
 
@@ -988,14 +1023,15 @@ endgenerate
 //-----------------------------------------------------------------------------
 // GPIO_0 pin map: Terasic LT24 module (ILI9341, 8080-16 bus).
 //
-// The LT24 plugs directly onto GPIO_0. Its touch controller (ADC_*, PENIRQ_N)
-// is not used and stays high-Z, as does every pin not listed as LT24_*.
+// The LT24 plugs directly onto GPIO_0. Its touch ADC (AD7843, ADC_* and
+// ADC_PENIRQ_N) is on the touch SPI and GPIO (bus system, section 10c). Every
+// pin not listed stays high-Z.
 //
 //     odd                                    even
 //    +----------------------------------+   +------------------------------------+
-//    |  1  GPIO_0[ 0]  V12   (unused)   | . |  2  GPIO_0[ 1]  AF7   (unused)     |
-//    |  3  GPIO_0[ 2]  W12   (unused)   | . |  4  GPIO_0[ 3]  AF8   (unused)     |
-//    |  5  GPIO_0[ 4]  Y8    (unused)   | . |  6  GPIO_0[ 5]  AB4   LT24_D3      |
+//    |  1  GPIO_0[ 0]  V12   PENIRQ_N   | . |  2  GPIO_0[ 1]  AF7   ADC_DOUT     |
+//    |  3  GPIO_0[ 2]  W12   ADC_BUSY   | . |  4  GPIO_0[ 3]  AF8   ADC_DIN      |
+//    |  5  GPIO_0[ 4]  Y8    ADC_DCLK   | . |  6  GPIO_0[ 5]  AB4   LT24_D3      |
 //    |  7  GPIO_0[ 6]  W8    LT24_D2    | . |  8  GPIO_0[ 7]  Y4    LT24_D1      |
 //    |  9  GPIO_0[ 8]  Y5    LT24_D0    | . | 10  GPIO_0[ 9]  U11   (unused)     |
 //    | 11  +5V                          | . | 12  GND                            |
@@ -1012,7 +1048,7 @@ endgenerate
 //    | 33  GPIO_0[28]  AD10  (unused)   | . | 34  GPIO_0[29]  AE9   (unused)     |
 //    | 35  GPIO_0[30]  AD11  (unused)   | . | 36  GPIO_0[31]  AF10  (unused)     |
 //    | 37  GPIO_0[32]  AD12  (unused)   | . | 38  GPIO_0[33]  AE11  LT24_RESET_N |
-//    | 39  GPIO_0[34]  AF11  ADC_CS_N=1 | . | 40  GPIO_0[35]  AE12  LT24_LCD_ON  |
+//    | 39  GPIO_0[34]  AF11  ADC_CS_N   | . | 40  GPIO_0[35]  AE12  LT24_LCD_ON  |
 //    +----------------------------------+   +------------------------------------+
 //
 // The LT24 has no TE line to the FPGA: Belenos' lcd_te_i is tied low.
@@ -1036,9 +1072,9 @@ io_buf io_buf_lcd_d13 (.datain(lcd_d_out[13]), .oe(lcd_d_oe), .dataout(lcd_d_in[
 io_buf io_buf_lcd_d14 (.datain(lcd_d_out[14]), .oe(lcd_d_oe), .dataout(lcd_d_in[14]), .dataio(GPIO_0[23]));
 io_buf io_buf_lcd_d15 (.datain(lcd_d_out[15]), .oe(lcd_d_oe), .dataout(lcd_d_in[15]), .dataio(GPIO_0[24]));
 
-// 8080 control and panel controls: push-pull outputs through the pad buffer,
-// output enable tied high, pad read-back unused.
-wire  [6:0] panel_pad_rdata_unused;
+// 8080 control, panel controls and touch-ADC outputs: push-pull outputs
+// through the pad buffer, output enable tied high, pad read-back unused.
+wire  [8:0] panel_pad_rdata_unused;
 
 io_buf io_buf_lt24_cs_n  (.datain(lcd_cs_n),    .oe(1'b1), .dataout(panel_pad_rdata_unused[ 0]), .dataio(GPIO_0[25])); // LT24_CS_N
 io_buf io_buf_lt24_rd_n  (.datain(lcd_rd_n),    .oe(1'b1), .dataout(panel_pad_rdata_unused[ 1]), .dataio(GPIO_0[10])); // LT24_RD_N
@@ -1046,7 +1082,15 @@ io_buf io_buf_lt24_wr_n  (.datain(lcd_wr_n),    .oe(1'b1), .dataout(panel_pad_rd
 io_buf io_buf_lt24_rs    (.datain(lcd_dc),      .oe(1'b1), .dataout(panel_pad_rdata_unused[ 3]), .dataio(GPIO_0[12])); // LT24_RS (D/C)
 io_buf io_buf_lt24_rst_n (.datain(lcd_reset_n), .oe(1'b1), .dataout(panel_pad_rdata_unused[ 4]), .dataio(GPIO_0[33])); // LT24_RESET_N
 io_buf io_buf_lt24_on    (.datain(lcd_on),      .oe(1'b1), .dataout(panel_pad_rdata_unused[ 5]), .dataio(GPIO_0[35])); // LT24_LCD_ON
-io_buf io_buf_adc_cs_n   (.datain(1'b1),        .oe(1'b1), .dataout(panel_pad_rdata_unused[ 6]), .dataio(GPIO_0[34])); // LT24 touch-ADC CS_N held high
+io_buf io_buf_adc_cs_n   (.datain(tch_cs_n),    .oe(1'b1), .dataout(panel_pad_rdata_unused[ 6]), .dataio(GPIO_0[34])); // ADC_CS_N
+io_buf io_buf_adc_dclk   (.datain(tch_sck),     .oe(1'b1), .dataout(panel_pad_rdata_unused[ 7]), .dataio(GPIO_0[ 4])); // ADC_DCLK
+io_buf io_buf_adc_din    (.datain(tch_mosi),    .oe(1'b1), .dataout(panel_pad_rdata_unused[ 8]), .dataio(GPIO_0[ 3])); // ADC_DIN
+
+// Touch-ADC inputs: output enable tied low. PENIRQ_N has its pull-up on the
+// LT24; DOUT and BUSY are high-Z while ADC_CS_N is high.
+io_buf io_buf_adc_penirq (.datain(1'b0),        .oe(1'b0), .dataout(tch_penirq_n),               .dataio(GPIO_0[ 0])); // ADC_PENIRQ_N
+io_buf io_buf_adc_dout   (.datain(1'b0),        .oe(1'b0), .dataout(tch_miso),                   .dataio(GPIO_0[ 1])); // ADC_DOUT
+io_buf io_buf_adc_busy   (.datain(1'b0),        .oe(1'b0), .dataout(tch_busy),                   .dataio(GPIO_0[ 2])); // ADC_BUSY
 
 
 //=============================================================================
@@ -1122,12 +1166,11 @@ endgenerate
 //=============================================================================
 
 // GPIO_1 bits [25:0] belong to the GPIO pad buffers and [33:26] to the DTM;
-// GPIO_0 bits [8:5], [25:10] and [35:33] to the LT24; ARDUINO_IO to the
-// second GPIO. The debug references are driven and the remaining bits idled
-// here.
+// GPIO_0 bits [8:0], [25:10] and [35:33] to the LT24 (panel and touch ADC);
+// ARDUINO_IO to the second GPIO. The debug references are driven and the
+// remaining bits idled here.
 assign GPIO_1[35]      = 1'b1;   // JP7 pin 40: 3.3V reference for an adapter's VTref
 assign GPIO_1[34]      = 1'b0;   // JP7 pin 39: ground reference
-assign GPIO_0[4:0]     = {5{1'bz}};
 assign GPIO_0[9]       = 1'bz;
 assign GPIO_0[32:26]   = {7{1'bz}};
 assign ARDUINO_RESET_N =  1'hz;

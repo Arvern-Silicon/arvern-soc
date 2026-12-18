@@ -17,7 +17,9 @@
 //   blocks) on the slot pins: DAT3 selects it, CMD in, DAT0 out. The firmware
 //   initialises the card, reads and writes single and multiple blocks and
 //   compares; this stimulus checks its verdict on the LEDs (0xA5 pass,
-//   0xE0 | step fail) and the blocks the card holds after the writes.
+//   0xE0 | step fail) and the blocks the card holds after the writes. The
+//   third data block the card sends (the second of the multi-block read)
+//   carries a line error: the driver must see its CRC-16 and read again.
 // vscreen: no_input
 //----------------------------------------------------------------------------
 
@@ -75,6 +77,7 @@ initial
       ierrors = 0; t_none = 1'b0; t_sel = 3'd0; sd_dat0_oe = 1'b0; sd_dat0_v = 1'b1;
       @(posedge SYS_CLK);
       @(posedge dut.hresetn);
+      sd_bad_blk = 3;
 
       $display("");
       $display(" ====================================================================");
@@ -91,6 +94,14 @@ initial
         end
       else
         $display("  PASS: firmware checks (init, single / multiple block reads and writes)");
+
+      if (sd_rd_blks <= sd_bad_blk)
+        begin
+           $display("  FAIL: %0d data blocks sent, the error was to go into block %0d", sd_rd_blks, sd_bad_blk);
+           ierrors = ierrors + 1;
+        end
+      else
+        $display("  PASS: block %0d sent with an error, read again (%0d data blocks sent)", sd_bad_blk, sd_rd_blks);
 
       for (k = 0; (k < SD_BLKS * 512) && (ierrors < 4); k = k + 1)
         if (sd_mem[k] !== sd_expect(k))

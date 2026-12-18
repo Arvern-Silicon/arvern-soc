@@ -23,7 +23,7 @@ O        = obj$(if $(FLAVOR),_sim)
 INC      = -I. -I$(OMNI) -I$(FATFS) -I$(BSP) -I$(SPI_SW)/include -I$(SPI_SW)/sd -I$(BLNS_SW)/include $(BLNS_PLATFORM) \
            -I$(ACLINT_SW)/include -I$(I2S_SW)/include -I$(GPIO_SW)/include -I$(PLIC_SW)/include \
            -I$(USB_SW)/include -I$(USB_SW)/hid
-# -flto and -msave-restore (the prologues and epilogues shared): the code fits the 160 KB ROM
+# -flto and -msave-restore (the prologues and epilogues shared): smaller code in the SDRAM
 BASE     = -march=$(MARCH) -mabi=$(MABI) -g -Os -flto -msave-restore -std=gnu99 -ffunction-sections -fdata-sections \
            -DWITH_KEEN4=1 -DVANILLA=1 -DARV_TANG -DARV_LINKED_VARS $(FLAVOR) $(INC) -MMD -MP
 # The engine's printf family, puts and exit: the small ones of libc_tang.c

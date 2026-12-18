@@ -10,9 +10,10 @@
  * Full license text is available in the LICENSE file at the repository root.
  *----------------------------------------------------------------------------
  * LVGL v9.6 configuration of the Tang Console demo. Only what differs from
- * LVGL's defaults (src/lv_conf_internal.h) is set here. The firmware must fit
- * the 160 KB program memory: RGB565 rendering only, a small widget set, one
- * font, no logging, no asserts. The vendored library (software/lib/lvgl) is
+ * LVGL's defaults (src/lv_conf_internal.h) is set here. It keeps to what
+ * the demo uses: RGB565 rendering only, a small widget set, one font, no
+ * logging, no asserts (the code runs through the 32 KB I-cache). The
+ * vendored library (software/lib/lvgl) is
  * pruned for this configuration: enabling a widget or a feature that was off
  * may need files the pruning dropped (see its README).
  *----------------------------------------------------------------------------*/
@@ -29,7 +30,7 @@
 /* LVGL's printf (also board_printf's): no long long conversions (%ll, %j),
  * which nothing prints; saves libgcc's 64-bit unsigned division */
 #define PRINTF_DISABLE_SUPPORT_LONG_LONG
-#define LV_MEM_SIZE                        (40U * 1024U)
+#define LV_MEM_SIZE                        (256U * 1024U)
 
 /* Refresh: at most one frame every 20 ms (50 Hz); the CPU sets the pace */
 #define LV_DEF_REFR_PERIOD                  20
@@ -49,7 +50,7 @@
 #define LV_DRAW_SW_SUPPORT_A8               1
 #define LV_DRAW_SW_SUPPORT_I1               0
 /* Layers (opacity, transforms) are rendered in chunks of this size */
-#define LV_DRAW_LAYER_SIMPLE_BUF_SIZE       (8U * 1024U)
+#define LV_DRAW_LAYER_SIMPLE_BUF_SIZE       (24U * 1024U)
 
 /* No logging, no asserts, no observer */
 #define LV_USE_LOG                          0

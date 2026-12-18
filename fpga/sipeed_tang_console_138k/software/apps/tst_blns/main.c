@@ -448,7 +448,7 @@ int main(void)
     aclint_init(&aclint, &tcfg);
     const blns_config_t cfg = { .reg_base = BLNS_REG_BASE, .vram_base = BLNS_VRAM_BASE, .hclk_hz = HCLK_HZ };
     if (blns_init(&blns, &cfg) != BLNS_OK)      fail(1);
-    if (blns.version != 0x00010000u)            fail(1);   // BLNS_ID 0.1.0
+    if ((blns.version & BLNS_ID_MAJOR_Msk) != (1u << BLNS_ID_MAJOR_Pos)) fail(1);   // BLNS_ID 1.x.y
     if (blns.caps.vram_words != BOARD_VRAM_WORDS) fail(2);
     if (blns.caps.dif_type != (BOARD_HDMI() ? BLNS_DIF_HDMI : BLNS_DIF_DPI)) fail(2);   // built-in DPI driver (HDMI build: with TMDS)
 

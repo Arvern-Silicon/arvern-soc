@@ -19,6 +19,7 @@
  *   d-pad  north, south, west, east     A  look       B  inventory
  *   X      take all                     Y  wait       Start  Enter
  *   Select up  /  Select down: up, down
+ *   Select + Start: back to the boot menu, once both are released
  *
  * Scrolling and clearing are the GPU's (copies and fills on the frame, which
  * the refresh shows as it is); the CPU draws the characters, after waiting
@@ -226,6 +227,20 @@ static int poll_key(void)
     {
         const uint32_t p = arv_pad(), d = p & ~pad_q;
         pad_q = p;
+#ifndef SIMULATION
+        static bool quit_armed;
+        if ((p & (PAD_SELECT | PAD_START)) == (PAD_SELECT | PAD_START)) {
+            quit_armed = true;
+            return 0;
+        }
+        if (quit_armed) {                       /* no command typed by the gesture */
+            if (!(p & (PAD_SELECT | PAD_START))) {
+                quit_armed = false;
+                arv_quit();                     /* returns only without a menu */
+            }
+            return 0;
+        }
+#endif
         if (p & PAD_SELECT) {
             if (d & PAD_UP)    return -1 - 9;
             if (d & PAD_DOWN)  return -1 - 10;
@@ -243,8 +258,14 @@ static int poll_key(void)
 static int wait_key(void)
 {
     int k;
+#ifdef SIM_PERF
+    trace_wait = 1u;
+#endif
     while ((k = poll_key()) == 0)
         arv_board_poll();
+#ifdef SIM_PERF
+    trace_wait = 0u;
+#endif
     return k;
 }
 
@@ -257,6 +278,10 @@ static void cursor(int on)
 int con_read_line(char *buf, int size)
 {
     int n = 0;
+#ifdef SIM_PERF
+    static uint32_t turns;
+    trace_mark = ++turns;                       /* a turn: one line input to the next */
+#endif
     lines_since_input = 0;
     for (;;) {
         cursor(1);

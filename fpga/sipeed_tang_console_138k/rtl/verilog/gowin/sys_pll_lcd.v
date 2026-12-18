@@ -8,14 +8,15 @@
 //Device Version: C
 //Created Time: Sun Oct 25 01:58:35 2026
 
-module sys_pll_lcd (lock, clkout0, clkout1, clkin);
+module sys_pll_lcd #(parameter SDRAM_PE = 12, SDRAM_PE_FINE = 0)
+                   (lock, clkout0, clkout1, clkout2, clkin);
 
 output lock;
 output clkout0;
 output clkout1;
+output clkout2;           // the SDRAM clock: clkout0's frequency, SDRAM_PE + SDRAM_PE_FINE / 8 VCO periods later
 input clkin;
 
-wire clkout2;
 wire clkout3;
 wire clkout4;
 wire clkout5;
@@ -83,7 +84,7 @@ defparam PLL_inst.IDIV_SEL = 1;
 defparam PLL_inst.FBDIV_SEL = 1;
 defparam PLL_inst.ODIV0_SEL = 24;
 defparam PLL_inst.ODIV1_SEL = 72;
-defparam PLL_inst.ODIV2_SEL = 27;
+defparam PLL_inst.ODIV2_SEL = 24;
 defparam PLL_inst.ODIV3_SEL = 27;
 defparam PLL_inst.ODIV4_SEL = 8;
 defparam PLL_inst.ODIV5_SEL = 8;
@@ -93,7 +94,7 @@ defparam PLL_inst.MDIV_FRAC_SEL = 2;
 defparam PLL_inst.ODIV0_FRAC_SEL = 0;
 defparam PLL_inst.CLKOUT0_EN = "TRUE";
 defparam PLL_inst.CLKOUT1_EN = "TRUE";
-defparam PLL_inst.CLKOUT2_EN = "FALSE";
+defparam PLL_inst.CLKOUT2_EN = "TRUE";
 defparam PLL_inst.CLKOUT3_EN = "FALSE";
 defparam PLL_inst.CLKOUT4_EN = "FALSE";
 defparam PLL_inst.CLKOUT5_EN = "FALSE";
@@ -126,8 +127,8 @@ defparam PLL_inst.CLKOUT0_PE_COARSE = 0;
 defparam PLL_inst.CLKOUT0_PE_FINE = 0;
 defparam PLL_inst.CLKOUT1_PE_COARSE = 0;
 defparam PLL_inst.CLKOUT1_PE_FINE = 0;
-defparam PLL_inst.CLKOUT2_PE_COARSE = 0;
-defparam PLL_inst.CLKOUT2_PE_FINE = 0;
+defparam PLL_inst.CLKOUT2_PE_COARSE = SDRAM_PE;
+defparam PLL_inst.CLKOUT2_PE_FINE = SDRAM_PE_FINE;
 defparam PLL_inst.CLKOUT3_PE_COARSE = 16;
 defparam PLL_inst.CLKOUT3_PE_FINE = 7;
 defparam PLL_inst.CLKOUT4_PE_COARSE = 0;

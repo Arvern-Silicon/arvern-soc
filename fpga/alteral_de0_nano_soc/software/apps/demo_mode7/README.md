@@ -19,7 +19,7 @@ The ground is one 256 × 256 texture: a power of two, so the coordinates wrap an
 texture tiles to the horizon for free. It is built at start-up — grass fields, speckles,
 roads that join across the tile edges, a pond, and the aRVern logo painted from its run
 tables (`../demo_arvern_logo/logo_data.h`) with GPU spans — straight into the VRAM area of
-frame 1 (64 KB). The 64 × 64 logo sprite sits after it, then two command lists.
+frame 1 (64 KB). The first command list sits after it, then the 64 × 64 logo sprite and the second command list.
 
 So the picture has a single frame buffer: each frame is drawn in the gap after a refresh
 (about 10 ms at 60 frames per second), and the GPU needs 2–5 ms of it. The CPU records each
@@ -35,8 +35,8 @@ make run        # load over the JTAG DTM (see the Makefile for UART / I2C)
 ```
 
 The board-level simulation (`-DSIMULATION`) runs both scenes shortened, then the LEDs
-show `0xA5`; its frames come from a much shorter refresh gap, so the lower part of the
-ground may show the previous frame there (not on the board).
+show `0xA5`. The simulated refresh gap is much shorter, so the lower part of the ground
+may show the previous frame (this does not happen on the board).
 
 ```
 cd ../../../sim/rtl_sim/run

@@ -4,7 +4,7 @@ A bare-metal example for the aRVern core on this board: a fully interrupt-driven
 light show on the 8 board LEDs, with a small `mylib` (`cprintf`, helpers) to show
 a realistic multi-file build. The cross-toolchain and ISA are read from the
 RTL-generated `march_config.sh`, so the build always matches the core you
-synthesized.
+synthesised.
 
 ## What the demo does
 
@@ -66,7 +66,7 @@ state, every mode change, and the reaction-game result:
 ```
 === aRVern leds demo ===
 RTT up: 512 bytes, down: 32 bytes
-switches 0x0 -> dir up, interval 800
+switches 0x0 -> dir up, interval 1000000
 running: KEY[1] cycles mode, SW[0] dir, SW[2:1] speed
 [key ] mode -> 1 (SCANNER)
 [game] reaction 41234 ticks -> score bar 0x3f
@@ -80,7 +80,7 @@ Watch it either way:
 - **`arvern-gdbserver --rtt-port 19021`**, then `nc localhost 19021` -- a
   terminal instead of a GUI, and it keeps working while GDB holds the adapter.
 - SEGGER's `JLinkRTTViewer` / Ozone, if a J-Link is wired to the debug pins of the
-  DTM the bitstream carries (see [`../../../debug/`](../../../debug/README.md)).
+  DTM the bitstream carries (see [`../../../debug/`](https://arvern-silicon.com/docs/soc/de0_debug/)).
 
 Not via OpenOCD: it registers the `rtt setup`/`start` commands only for certain
 target types, and `riscv` is not one of them, so `debug/arvern-rtt.cfg` cannot
@@ -121,16 +121,16 @@ RTL testbench's TTY register and is left untouched.
 
 ## Prerequisites
 
-- A RISC-V bare-metal toolchain — resolved from `march_config.sh` (falls back to
-  `riscv64-unknown-elf-*` if that file is absent). `make` only; no CMake/IDE needed.
+- A RISC-V bare-metal toolchain — resolved from `march_config.sh`, which `make` generates
+  from the RTL when it is absent. `make` only; no CMake/IDE needed.
 - For `run` / `debug`: [`arvern-tools`](https://github.com/Arvern-Silicon/arvern-tools)
   installed — on `PATH`, or in the `.venv` of a sibling checkout
-  ([`../../../../../../arvern-tools`](../../../../../../arvern-tools), resolved automatically).
+  ([`../../../../../../arvern-tools`](https://github.com/Arvern-Silicon/arvern-tools), resolved automatically).
 
 ## Build
 
 ```bash
-make                 # -> demo_leds.elf (+ demo_leds.ihex, demo_leds.lst, demo_leds.size)
+make                 # -> demo_leds.elf (+ .ihex, .lst, .size) and demo_leds_sim.*
 make clean
 ```
 
@@ -138,7 +138,7 @@ Useful knobs (override on the command line):
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `TC_OPT` | `-O2` | Optimization; use `-Og` (or `-O0`) for the cleanest source-level debug view |
+| `TC_OPT` | `-O2` | Optimisation; use `-Og` (or `-O0`) for the cleanest source-level debug view |
 | `INST_MODE` | `COMP_MODE` | `COMP_MODE` builds for the compressed ISA (`MARCH_COMP`), `STD_MODE` without it (`MARCH_STD`) |
 
 ```bash
@@ -154,8 +154,8 @@ sections, so the loaded firmware is byte-identical — only the host-side `.elf`
 The `run` target matches the DTM this board is built with. **The default build is
 JTAG (`DTM_TYPE=0`)**, so plain `make run` uses JTAG/FT232H; the other targets are for
 a board programmed with the UART (`=1`) or I2C (`=2`) bitstream. How to select or
-rebuild a transport is in [`../../../debug/`](../../../debug/README.md). A cJTAG
-(`=3`) build has no `make` target: `arvern-tools` cJTAG support is planned, so load and
+rebuild a transport is in [`../../../debug/`](https://arvern-silicon.com/docs/soc/de0_debug/). A cJTAG
+(`=3`) build has no `make` target: `arvern-tools` does not drive cJTAG, so load and
 debug it with a J-Link (SEGGER Ozone or the J-Link GDB Server).
 
 ```bash
@@ -173,10 +173,10 @@ The FT232H is auto-selected by USB id; raise the TCK clock for faster loads with
 ## Debug
 
 - **GUI:** `make debug` launches the `arvern-minidebug` GUI with this ELF pre-loaded
-  (same `-jtag` / `-uart` / `-i2c` / `-uart-usbiss` flavors as `run`; `debug` = JTAG).
+  (same `-jtag` / `-uart` / `-i2c` / `-uart-usbiss` flavours as `run`; `debug` = JTAG).
   Rebuild with `make debug TC_OPT=-Og` first for a clean source view.
 - **GDB / IDE (JTAG):** for source-level stepping in CLion/VSCode, bring up a GDB
   server on `localhost:3333` via `arvern-gdbserver` or OpenOCD — see
-  [`../../../debug/`](../../../debug/README.md). For the IDE side, see
-  [`../../../debug/ide-setup.md`](../../../debug/ide-setup.md) and
-  [`arvern-tools/doc/tools/gdbserver.md`](https://github.com/Arvern-Silicon/arvern-tools/blob/main/doc/tools/gdbserver.md).
+  [`../../../debug/`](https://arvern-silicon.com/docs/soc/de0_debug/). For the IDE side, see
+  [`../../../debug/ide-setup.md`](https://arvern-silicon.com/docs/soc/de0_ide/) and
+  [`arvern-tools/doc/tools/gdbserver.md`](https://arvern-silicon.com/docs/tools/gdbserver/).

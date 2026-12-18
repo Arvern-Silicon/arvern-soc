@@ -1,6 +1,6 @@
-# tst_blns — Belenos graphic controller smoke test
+# tst_blns — Belenos graphics controller smoke test
 
-A bare-metal check of the Belenos graphic controller on this board, usable both in
+A bare-metal check of the Belenos graphics controller on this board, usable both in
 the board-level simulation (`sim/rtl_sim/run/run tst_blns`) and on the hardware.
 
 ## What it does
@@ -11,13 +11,13 @@ the board-level simulation (`sim/rtl_sim/run/run tst_blns`) and on the hardware.
 3. Sets up the Belenos DPI driver for the 480 × 272 panel (`blns_dpi_config` with
    the board timing `BOARD_LCD_TIMING`, the frame shown 1:1 and centred) and starts it. On the HDMI
    bitstream (`0_create_bitstream.sh tst_blns hdmi`, Belenos `DIF_TYPE = 5`) it
-   checks for the TMDS encoder instead and sets up 720 × 480 at 59.94 Hz
+   checks for the TMDS encoder instead and sets up 720 × 480 at 60 Hz
    (`BOARD_HDMI_TIMING`) for the monitor on J13.
 4. Draws eight vertical colour bars at 16 bpp and sends one manual refresh, checking
    the `REFR_DONE` interrupt on the core's platform IRQ 0 (`mip[16]`, `BOARD_IRQ_BELENOS`).
 5. On the board, keeps the panel refreshed from the Belenos period timer (40 ms).
 
-6. Checks the GPU features of Belenos 0.1.0-preview (the classic persona), each drawn into
+6. Checks the GPU features of the Belenos `classic` persona, each drawn into
    the VRAM after the frame shown and read back, or read back from the registers:
    - **10 lines** in x/y mode: horizontal, vertical and diagonal, the end pixel left
      out (`no_last`), a dash pattern with its gaps skipped and drawn in a gap colour;

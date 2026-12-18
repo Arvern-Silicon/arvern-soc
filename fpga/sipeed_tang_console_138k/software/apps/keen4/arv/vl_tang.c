@@ -546,11 +546,17 @@ static void TANG_FlushParams(void) {}
 static void TANG_WaitVBLs(int vbls)
 {
     const uint32_t t0 = SD_GetTimeCount();
+#ifdef SIM_PERF
+    trace_wait = 1u;
+#endif
     IN_PumpEvents();
     while (SD_GetTimeCount() - t0 < (uint32_t) vbls) {
         IN_PumpEvents();
         (void) tang_video_poll(false);          /* a palette step waiting for a frame start */
     }
+#ifdef SIM_PERF
+    trace_wait = 0u;
+#endif
 }
 
 static VL_Backend vl_tang_backend = {

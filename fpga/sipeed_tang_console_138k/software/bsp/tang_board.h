@@ -36,10 +36,13 @@
 #endif
 
 /* Memory map */
-#define BOARD_ROM_BASE        0x20000000u   /* program memory, 160 KB, executable */
-#define BOARD_SRAM_BASE       0x80000000u   /* data SRAM, 128 KB                  */
-#define BOARD_ROM_SIZE        0x28000u      /* ROM_SIZE of arvern_fpga.v          */
-#define BOARD_SRAM_SIZE       0x20000u      /* SRAM_NX_SIZE of arvern_fpga.v      */
+#define BOARD_ROM_BASE        0x20000000u   /* program memory, 32 KB, executable  */
+#define BOARD_SRAM_BASE       0x80000000u   /* scratch SRAM, 32 KB (stacks)       */
+#define BOARD_ROM_SIZE        0x8000u       /* ROM_SIZE of arvern_fpga.v          */
+#define BOARD_SRAM_SIZE       0x8000u       /* SRAM_NX_SIZE of arvern_fpga.v      */
+#define BOARD_SDRAM_BASE      0x40000000u   /* SDRAM, cached, executable          */
+#define BOARD_SDRAM_UC_BASE   0x50000000u   /* the same SDRAM, uncached alias     */
+#define BOARD_SDRAM_SIZE      0x2000000u    /* 32 MB: SDRAM_NR_CS x 32 MB         */
 #define BOARD_VRAM_BASE       0x82000000u   /* Belenos VRAM window, 272 KB        */
 #define BOARD_VRAM_WORDS      69632u        /* two 480 x 272 frames + 17 KB spare */
 
@@ -86,6 +89,25 @@
 #define BOARD_USB0_BASE       0x10043000u   /* USB host (apb_usb_host), USB-A J15  */
 #define BOARD_USB1_BASE       0x10044000u   /* USB host (apb_usb_host), USB-A J16  */
 #define BOARD_SPI_BASE        0x10045000u   /* SPI controller: microSD slot       */
+#define BOARD_ICACHE_BASE     0x10046000u   /* I-cache registers (arv_icache)     */
+#define BOARD_DCACHE_BASE     0x10047000u   /* D-cache registers (arv_dcache)     */
+
+/* Cache registers (arv_cache.md), word offsets from BOARD_ICACHE_BASE /
+   BOARD_DCACHE_BASE. Both caches are disabled out of reset: every startup.S
+   writes CTRL = EN */
+#define CACHE_CTRL            0x00u         /* [0] EN, [1] INV_ALL, [2] WB, [6:4] HPM_SEL, [7] FREEZE */
+#define CACHE_CTRL_EN         0x1u
+#define CACHE_CTRL_INV_ALL    0x2u
+#define CACHE_STATUS          0x04u         /* [0] WBUF_EMPTY, [1] FILL_BUSY, [2] MAINT_BUSY */
+#define CACHE_MAINT_ADDR      0x10u
+#define CACHE_MAINT_SIZE      0x14u
+#define CACHE_MAINT_CMD       0x18u         /* [1:0] 1 invalidate, 2 clean, 3 flush; [2] all */
+#define CACHE_CNT_ACC         0x20u         /* read accesses completed            */
+#define CACHE_CNT_MISS        0x24u         /* line fills started                 */
+#define CACHE_CNT_FILL_CYC    0x28u         /* read stall cycles (any read wait)  */
+#define CACHE_CNT_WBUF_STALL  0x2Cu         /* D: store wait cycles               */
+#define CACHE_FEAT            0x30u         /* [0] FS_EN streaming fills, [1] PY_EN (D) parked store yields; 0 when not built */
+#define CACHE_REG(base, off)  (*(volatile unsigned int *) ((base) + (off)))
 
 /* Platform interrupts (irq_platform_i[n] -> mip[16+n], mcause 16+n) */
 #define BOARD_IRQ_BELENOS     16u           /* Belenos irq_o                      */

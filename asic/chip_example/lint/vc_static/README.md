@@ -1,8 +1,8 @@
 # VC Static Lint — chip_example
 
-Signoff-grade structural lint for the chip_example ASIC top: the arvern core,
+Sign-off structural lint for the chip_example ASIC top: the aRVern core,
 the AHB interconnect, the peripherals and the ACLINT as one elaboration.
-Separate from and additional to the Verilator lint in
+It runs in addition to the Verilator lint in
 `sim/rtl_sim/run/run_lint`; neither replaces the other.
 
 ## Usage
@@ -10,7 +10,7 @@ Separate from and additional to the Verilator lint in
 Run from this directory, with `vc_static_shell` on PATH:
 
 ```bash
-./run_vclint                      # default fabric: structural + netlist + quick-lint
+./run_vclint                      # GENERIC (single-layer) fabric: structural + netlist + quick-lint
 ./run_vclint -fabric fused        # lint the FUSED interconnect variant
 ./run_vclint -fabric hiperf       # lint the HIPERF (multi-layer) variant
 ./run_vclint -lang                # add the LANGUAGE_CHECK stage (slower, noisier)
@@ -30,8 +30,8 @@ and exactly one of the three has to be elaborated.
 - **Sources** — `rtl/verilog/filelist.f`, the same single-source list synthesis
   uses, flattened by the shared `flatten_filelist.py`. Nothing is listed twice.
 - **Fabric variant** — the interconnect has three build-time shapes selected by
-  preprocessor define (`-fabric default | fused | hiperf`, the same names
-  `run_syn -fabric` uses); one run lints one of them. The define is prepended
+  preprocessor define (`-fabric default | fused | hiperf`; `run_syn -fabric` takes the
+  define itself, `GENERIC | FUSED | HIPERF`, and defaults to `FUSED`); one run lints one of them. The define is prepended
   into the flattened filelist.
 - **Memory macro** — the real SRAM wrapper is a foundry cell that reaches
   synthesis through `$SRAM_VERILOG_WRAPPER` and is deliberately absent from the
@@ -49,41 +49,23 @@ and exactly one of the three has to be elaborated.
 
 ## Status
 
-Clean on all three fabric variants as of 2026-09-13, default stage set
-(no `-lang`):
+Clean on all three fabric variants (`default`, `fused`, `hiperf`) on the default
+stage set (no `-lang`): 0 errors, 0 warnings, `stale=0`. The reasoning for every
+waiver is in `waivers.tcl` and `rules.tcl`; in short:
 
-| fabric  | err | warn | stale | waived |
-|---------|-----|------|-------|--------|
-| default |   0 |    0 |     0 |   2705 |
-| fused   |   0 |    0 |     0 |   2816 |
-| hiperf  |   0 |    0 |     0 |   2870 |
-
-The first run (2026-09-12) reported `err=20/66/33 warn=7/8/8`. Getting to zero
-took one RTL fix and a small set of adjudicated waivers, most of them shared
-with the FPGA board; the reasoning for every one is in `waivers.tcl` and in
-`rules.tcl`, but the headline dispositions were:
-
-- **RTL fix** — `ahb_interconnect_fused.v` sank its unused AHB sideband nets
-  with `&{1'b0, ...}`, which is a constant 0: a structural linter folds it away
-  and reports every operand as unloaded (34 findings on the fused variant).
-  Changed to `|{1'b0, ...}`, the form this chip's `ahb_bus_system.v` already
-  used. Verilator lint unchanged.
-- **Rule policy** — `CODING_TREE_NO_FEEDTHROU` (16–32 findings per variant,
-  every one AHB fabric wiring) moved into the hierarchy/topology disable block
-  of `rules.tcl`, alongside `CODING_HW_SNAKE_PATH`; applied to all four copies.
+- **Rule policy** — `CODING_TREE_NO_FEEDTHROU` (AHB fabric wiring) sits in the
+  hierarchy/topology disable block of `rules.tcl`, alongside `CODING_HW_SNAKE_PATH`.
 - **Waivers** — registered feedback through `arv_ipdff` port maps plus the AHB
-  hready loop. (The peripheral decoder's unmapped one-hot slots were a waiver
-  here at first; they are now sunk explicitly in `ahb_periph_example.v`, where
-  the IP's own lint env documents them.)
+  hready loop; most are shared with the FPGA boards.
 
 `stale=0` is the signal to protect: it means every waiver in `waivers.tcl`
 matched something. A non-zero count means a waiver has gone stale or is scoped
 to a configuration that is not being linted.
 
 It is an invariant of the **full-top, rule-policy, default-stage** run only —
-the three rows above. It also holds with `-lang` (re-validated 2026-09-13,
-serial `-j 1`: `err=97 warn=37 stale=0`, dominated by naming and
-`CODING_ALWAYS_*` house-style tags that `rules.tcl` leaves on). It does not
+the three fabric variants above. It also holds with `-lang` (`stale=0`; the
+naming and `CODING_ALWAYS_*` house-style tags that `rules.tcl` leaves on then
+report errors and warnings). It does not
 hold, and is not meant to, under `-raw` (no rule policy, so the violation
 population differs), nor under `-top <submodule>`, where waivers scoped to RTL
 outside that subtree cannot match by construction.
@@ -95,7 +77,7 @@ not waived by it, which is the correct outcome — nothing to fix.
 
 ## Policy files
 
-- `rules.tcl` — per-tag enable/disable. Copied **verbatim** from
+- `rules.tcl` — per-tag enable/disable, taken from
   `arvern/lint/vc_static/rules.tcl`; it is house policy, not design-specific.
   Keep the copies in step, and make any divergence a deliberate commented one.
 - `waivers.tcl` — design waivers. The arvern and ahb_aclint waivers are

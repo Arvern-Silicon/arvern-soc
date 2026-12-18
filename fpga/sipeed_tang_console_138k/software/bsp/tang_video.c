@@ -51,6 +51,19 @@ blns_status_t tang_video_init(blns_t *d, aclint_t *timer)
     return blns_init(dev, &cfg);
 }
 
+/* The palettes black first (at once for an 8 bpp picture), then the whole
+ * VRAM zero (black in every depth) */
+void tang_video_blank(void)
+{
+    static const uint32_t black[256];
+    volatile uint32_t    *v = (volatile uint32_t *) BOARD_VRAM_BASE;
+    (void) blns_gpu_wait(dev);
+    (void) blns_lut_load(dev, 0u, 0u, black, 256u);
+    (void) blns_lut_load(dev, 1u, 0u, black, 256u);
+    for (uint32_t i = 0; i < BOARD_VRAM_WORDS; i++)
+        v[i] = 0u;
+}
+
 bool tang_video_hdmi(void)
 {
     return dev->caps.dif_type == BLNS_DIF_HDMI;

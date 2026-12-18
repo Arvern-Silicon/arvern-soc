@@ -26,7 +26,8 @@
 //
 // BOARD CONTROLS : KEY[1] pressed briefly = next piece; held 3/4 s = the next
 // sound output (HDMI, speaker, Pmod I2S2; no HDMI in the panel build), from
-// the board I/O AUDIO_OUT as found (KEY[0] = reset).
+// the board I/O AUDIO_OUT as found (KEY[0] = reset). Select + Start on a
+// USB gamepad: back to the boot menu.
 // LED register: [7:4] piece number, [3] set after a transmit underrun (the
 // CPU did not keep up), [2] on the Pmod I2S2, [1] the beat: on for the
 // first sixteenth of every beat on the speaker, off for it on the Pmod,
@@ -42,6 +43,7 @@
 #include "tang_board.h"
 #include "led_key_sw.h"
 #include "apb_i2s.h"
+#include "demo_quit.h"
 
 #define VOICES       4u
 #define BLOCK        16u                    // samples generated per FIFO write
@@ -302,6 +304,13 @@ static void set_output(lks_audio_t out)
     say(name[out & 3u]);
 }
 
+#ifndef SIMULATION
+static void stream_stop(void)
+{
+    apb_i2s_stop(&i2s);
+}
+#endif
+
 int main(void)
 {
     const apb_i2s_config_t cfg = {
@@ -380,5 +389,8 @@ int main(void)
             }
             held = 0u;
         }
+#ifndef SIMULATION
+        demo_quit_poll(stream_stop);
+#endif
     }
 }

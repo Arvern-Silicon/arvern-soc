@@ -1,5 +1,5 @@
 //----------------------------------------------------------------------------
-// Wolf3D port (private): stimulus for the Tang simulation
+// Wolf3D port: stimulus for the Tang simulation
 //
 //   The microSD slot holds the shareware data (sd_card_img.v, FAT12 image of
 //   gen_sdimage.py). The firmware's TTY characters are echoed; every 20th

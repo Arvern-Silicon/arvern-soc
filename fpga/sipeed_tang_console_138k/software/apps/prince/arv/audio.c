@@ -21,6 +21,8 @@
 #include "psdl_internal.h"
 #include "tang.h"
 
+uint8_t arv_sound[ARV_SOUND_SIZE];             /* tang.h */
+
 static volatile int paused = 1;
 static int opened;
 static int master_volume;

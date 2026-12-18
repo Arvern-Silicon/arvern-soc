@@ -27,6 +27,8 @@ sync_debouncer_10ms.v
 ahb_bus_system.v
 ahb_arbiter.v
 ahb_decoder.v
+sdram_mem_system.v
+cache_ram_bsram.v
 pmem_bram.v
 sram_bram.v
 
@@ -99,6 +101,15 @@ gowin/dpi_line_buffer.v
 -f ../../../../../arvern-ips/apb_spi/rtl/verilog/filelist.f
 +incdir+../../../../../arvern-ips/apb_usb_host/rtl/verilog/
 -f ../../../../../arvern-ips/apb_usb_host/rtl/verilog/filelist.f
+
+//=============================================================================
+// SDRAM controller and the I/D caches
+//=============================================================================
+
++incdir+../../../../../arvern-ips/arv_sdram_controller/rtl/verilog/
+-f ../../../../../arvern-ips/arv_sdram_controller/rtl/verilog/filelist.f
++incdir+../../../../../arvern-ips/arv_cache/rtl/verilog/
+-f ../../../../../arvern-ips/arv_cache/rtl/verilog/filelist.f
 
 //=============================================================================
 // Belenos graphic controller (sibling repository arvern-belenos)

@@ -5,8 +5,8 @@ Gordon's MojoZork Z-machine on the aRVern SoC of the Tang Console 138K: the
 text on Belenos (80 x 25 characters on HDMI, 60 x 17 on the panel), typed on
 a USB keyboard or played with a gamepad's command buttons, the story files
 and the saved games on the microSD card. It is started from the boot menu
-([`../boot_menu/README.md`](../boot_menu/README.md)), which then asks which
-of the three games to play.
+([`../boot_menu/README.md`](../boot_menu/README.md)); the program then asks
+which of the three games to play.
 
 ## Licence
 
@@ -15,7 +15,9 @@ of the three games to play.
 - `mojozork/`: MojoZork (`mojozork.c`), zlib licence
   ([`mojozork/LICENSE.txt`](mojozork/LICENSE.txt)). Altered for this port:
   two 16-bit copies from story memory use `memcpy` (the core does not do
-  unaligned loads); [`SOURCE.txt`](SOURCE.txt) records the versions used.
+  unaligned loads), `loadStory` frees the old story before it reads the new
+  one, and `save` / `restore` branch to failure instead of using a missing
+  file or halting; [`SOURCE.txt`](SOURCE.txt) records the versions used.
 - The port's own files (`arv/`, `sim/`) are BSD-3-Clause.
 
 ## Build and install
@@ -27,8 +29,8 @@ make                         # -> zork.elf (hardware), zork_sim.elf (simulation)
     --add stories/ZORK1.Z3 --add stories/ZORK2.Z3 --add stories/ZORK3.Z3
 ```
 
-The program uses about 36 KB of program memory; a story (87 to 93 KB) is
-read into the SRAM heap.
+The program runs from the SDRAM (about 39 KB of code); a story (87 to 93
+KB) is read into its heap there (4 MB).
 
 ## Playing
 
@@ -39,14 +41,16 @@ commands:
 |---|---|
 | d-pad | north, south, west, east |
 | Select + up / down | up, down |
+| Select + Start | back to the boot menu (as `quit`: nothing saved) |
 | A | look |
 | B | inventory |
 | X | take all |
 | Y | wait |
 | Start | Enter |
 
-`save` and `restore` use `ZORKn.SAV` in `/APPS/ZORK`. A `[MORE]` waits for
-a key when a screenful of text has gone by.
+`save` and `restore` use `ZORKn.SAV` in `/APPS/ZORK`; `quit` goes back to
+the boot menu. A `[MORE]` waits for a key when a screenful of text has gone
+by.
 
 ## How it works
 

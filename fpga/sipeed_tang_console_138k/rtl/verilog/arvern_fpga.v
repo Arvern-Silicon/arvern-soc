@@ -64,6 +64,21 @@ module arvern_fpga (
   inout  [10:1] SDRAM1,
 
   //-----------------------------
+  // SDRAM0 HEADER (J9): Sipeed SDRAM module, W9825G6KH-6 (CKE tied high on
+  // the module; its second chip's CS is the inverse of SDRAM_CS_N, see
+  // SDRAM_NR_CS)
+  //-----------------------------
+  output        SDRAM_CLK,
+  output        SDRAM_CS_N,
+  output        SDRAM_RAS_N,
+  output        SDRAM_CAS_N,
+  output        SDRAM_WE_N,
+  output  [1:0] SDRAM_BA,
+  output [12:0] SDRAM_A,
+  output  [1:0] SDRAM_DQM,
+  inout  [15:0] SDRAM_DQ,
+
+  //-----------------------------
   // USB-A PORT J15 (USB_A1): low-speed USB host for a HID device (gamepad,
   // keyboard, mouse); 15K pull-downs on the board
   //-----------------------------
@@ -123,6 +138,15 @@ parameter   BOARD_HDMI_AUDIO    =  1;
 // 0 = on clk_sys with CLK_DIV = 2
 parameter   BOARD_LCD_PCLK_SEP  =  1;
 
+// Place & route seed (synthesis/gowin/0_create_bitstream.sh): Gowin's placer has
+// no seed option, so a different netlist is how to get a different placement.
+// Non-zero: a 32-bit LFSR with this tap polynomial, kept but driving nothing
+// (section 10). 0: absent
+parameter   PNR_SEED            =  32'h0000_0000;
+// The LFSR length in flops (32 or more): another family of netlists for the
+// same seeds
+parameter   PNR_SEED_LEN        =  32;
+
 // clk_sys frequency in Hz, from the PLL settings (gowin/sys_pll.mod: 50 MHz
 // x 16.25 / 24: 44.1 kHz audio is clk_sys / 768)
 localparam  CLK_SYS_HZ          =  33854167;
@@ -131,6 +155,7 @@ localparam  CLK_SYS_HZ          =  33854167;
 wire        clk_sys;
 wire        clk_pix;
 wire        clk_lcd_pix;
+wire        clk_sdram;       // the SDRAM clock: clk_sys's frequency, SDRAM_CLK_PE VCO periods later
 wire        clk_ser;
 wire        presetn_pix;
 
@@ -151,6 +176,7 @@ wire [10:0] ccsr_bank_o_unused;
 wire [63:0] ccsr_reg_sel_o_unused;
 wire [31:0] ccsr_wdata_o_unused;
 wire        ccsr_wen_o_unused;
+wire        ccsr_ren_o_unused;
 wire        lockup_o_unused;
 
 // Debug status observation (not brought to board pins on this FPGA)
@@ -221,16 +247,18 @@ wire        sd_cmd_in;
 // FCLK edges. Belenos crosses between clk_sys and clk_pix (DPI_PCLK_SEP = 1).
 generate
     if ((BOARD_HDMI == 0) && (BOARD_LCD_PCLK_SEP != 0)) begin : g_sys_pll_lcd
-        sys_pll_lcd u_sys_pll (
+        sys_pll_lcd #(.SDRAM_PE(SDRAM_CLK_PE), .SDRAM_PE_FINE(SDRAM_CLK_PE_FINE)) u_sys_pll (
             .clkin   ( SYS_CLK      ),
             .clkout0 ( clk_sys      ),
             .clkout1 ( clk_lcd_pix  ),
+            .clkout2 ( clk_sdram    ),
             .lock    ( sys_pll_lock )
         );
     end else begin : g_sys_pll
-        sys_pll u_sys_pll (
+        sys_pll #(.SDRAM_PE(SDRAM_CLK_PE), .SDRAM_PE_FINE(SDRAM_CLK_PE_FINE)) u_sys_pll (
             .clkin   ( SYS_CLK      ),
             .clkout0 ( clk_sys      ),
+            .clkout1 ( clk_sdram    ),
             .lock    ( sys_pll_lock )
         );
         assign clk_lcd_pix = 1'b0;
@@ -376,8 +404,31 @@ io_buf io_buf_usb2_dm (     // USB-A J16 D-  -> G13
 //=============================================================================
 
 // Memory sizes
-parameter                ROM_SIZE       = 160*1024;    // program memory @ 0x20000000 (executable)
-parameter                SRAM_NX_SIZE   = 128*1024;    // data SRAM      @ 0x80000000 (non-executable)
+parameter                ROM_SIZE       = 32*1024;     // program memory @ 0x20000000 (executable): the boot loader
+parameter                SRAM_NX_SIZE   = 32*1024;     // data SRAM      @ 0x80000000 (non-executable): scratch, stacks
+// SDRAM @ 0x40000000 (executable), uncached alias @ 0x50000000
+parameter                SDRAM_CACHE_EN = 1;           // 1: behind the I/D caches (32 KB each), 0: two uncached AHB ports
+parameter                SDRAM_NR_CS    = 1;           // chips addressed, 32 MB each. The Sipeed module has one CS pin
+                                                       // (its second chip's CS is the pin's inverse, through a
+                                                       // 74LVC1G04) and the controller initialises and refreshes
+                                                       // both chips with one command (both CS low): 2 cannot work
+                                                       // on that module, only on one with two CS pins
+parameter                SDRAM_IC_KB    = 32;          // I-cache size (KB)
+parameter                SDRAM_DC_KB    = 32;          // D-cache size (KB)
+parameter                SDRAM_IC_WAYS  = 2;           // I-cache ways (1, 2, 4)
+parameter                SDRAM_DC_WAYS  = 2;           // D-cache ways (1, 2, 4)
+parameter                SDRAM_IC_LINE_WORDS = 8;      // I-cache words per line (8, 16)
+parameter                SDRAM_DC_LINE_WORDS = 8;      // D-cache words per line (8, 16)
+parameter                SDRAM_IC_PF    = 0;           // I-cache next-line prefetch
+parameter                SDRAM_DC_PF    = 0;           // D-cache next-line prefetch
+parameter                SDRAM_IC_HIT   = 0;           // I-cache hits: 0 LATE, 1 REG with 8 micro-tags, 2 REG, 3 REG with 16
+parameter                SDRAM_DC_HIT   = 0;           // D-cache hits: 0 LATE, 1 REG with 8 micro-tags, 2 REG, 3 REG with 16
+parameter                SDRAM_DADDR_KEEP = 0;         // experiment: keep the D-cache's address register apart (ahb_bus_system.v)
+parameter                SDRAM_RD_DELAY = 0;           // experiment: cycles added to the SDRAM read data (sdram_mem_system.v)
+parameter                SDRAM_DC_WB    = 0;           // D-cache: 1 write-back capable, software sets CTRL.WB (experiments)
+parameter                SDRAM_RD_LAT   = 3;           // READ to beat 0 in the capture register, clk_sys cycles (section 7a)
+parameter                SDRAM_CLK_PE   = 20;          // SDRAM clock phase: its rising edge SDRAM_CLK_PE + SDRAM_CLK_PE_FINE / 8
+parameter                SDRAM_CLK_PE_FINE = 0;        // VCO periods (1.231 ns, 24 per clk_sys period) after clk_sys's (section 7a)
 parameter                PMEM_B_APH_REG = 1;           // program memory data port: 1=registered address phase (one or two wait states per data access), 0=none
 
 // Clock enable (unused in FPGA, always-on)
@@ -391,6 +442,23 @@ wire                     aclint_irq_m_timer;
 wire                     aclint_time_req;
 wire                     aclint_time_gnt;
 wire              [63:0] aclint_time_val;
+
+// Cache sideband (core CACHE_IF_EN = 1) and the power-on reset of the SDRAM side
+wire                     cache_inst_discard;
+wire                     cache_inst_inval;
+wire                     cache_data_wbuf_empty;
+wire                     cache_data_clean_req;
+wire                     cache_data_clean_ack;
+wire                     cache_data_wfi_clean;
+wire               [1:0] cache_hpm_event_unused;
+
+// SDRAM controller pins (pin registers) and pads
+wire                     sdram_cke;               // tied high on the module: the bench model takes it
+wire   [SDRAM_NR_CS-1:0] sdram_csn_pins;
+wire              [15:0] sdram_dq_out;
+wire              [15:0] sdram_dq_oe /* synthesis syn_keep=1 */;
+wire              [15:0] sdram_dq_in;
+wire                     sdram_clk_oe_unused;
 
 // AHB Manager interfaces
 wire              [31:0] inst_haddr;
@@ -463,7 +531,8 @@ arvern   #(.RV32E_EN            ( RV32E_EN               ),
            .SINGLE_CYCLE_BRANCH ( SINGLE_CYCLE_BRANCH    ),
            .ASYNC_RST_EN        ( ASYNC_RST_EN           ),
            .DEBUG_EN            ( DEBUG_EN               ),
-           .DM_TRIGGER_NR       ( DM_TRIGGER_NR          )) dut (
+           .DM_TRIGGER_NR       ( DM_TRIGGER_NR          ),
+           .CACHE_IF_EN         ( 1                      )) dut (
 
 // AHB CLOCK & RESET
     .hclk_i                    ( clk_sys                 ),
@@ -507,6 +576,7 @@ arvern   #(.RV32E_EN            ( RV32E_EN               ),
     .ccsr_reg_sel_o            ( ccsr_reg_sel_o_unused   ),
     .ccsr_wdata_o              ( ccsr_wdata_o_unused     ),
     .ccsr_wen_o                ( ccsr_wen_o_unused       ),
+    .ccsr_ren_o                ( ccsr_ren_o_unused       ),
 
 // EXTERNAL DEBUG (RISC-V Debug 1.0) - DMI slave + status; inert when DEBUG_EN=0
     .data_hmaster_o            ( data_hmaster            ),
@@ -547,7 +617,15 @@ arvern   #(.RV32E_EN            ( RV32E_EN               ),
     .time_val_i                ( aclint_time_val         ),
 
 // PLATFORM EVENTS (ZIHPM)
-    .hpm_platform_events_i     (  8'h00                  )
+    .hpm_platform_events_i     (  8'h00                  ),
+
+// CACHE SIDEBAND (the SDRAM's I/D caches, ahb_bus_system / sdram_mem_system)
+    .cache_inst_discard_o      ( cache_inst_discard      ),
+    .cache_inst_inval_o        ( cache_inst_inval        ),
+    .cache_data_wbuf_empty_i   ( cache_data_wbuf_empty   ),
+    .cache_data_clean_req_o    ( cache_data_clean_req    ),
+    .cache_data_clean_ack_i    ( cache_data_clean_ack    ),
+    .cache_data_wfi_clean_o    ( cache_data_wfi_clean    )
 
 );
 
@@ -862,11 +940,11 @@ assign      LCD_B        = {8{LCD_EN}} & lcd_rgb[ 7: 0];
 assign      LCD_BL       = LCD_EN & lcd_on;
 assign      HDMI_PWR_SAV = (BOARD_HDMI != 0) & lcd_on;   // TMDS termination with the link
 ODDR u_lcd_clk_oddr (
-    .Q0                    ( LCD_CLK                                   ),
-    .Q1                    ( lcd_clk_oe_unused                         ),
-    .D0                    ( LCD_EN & lcd_clk_d0                       ),
-    .D1                    ( LCD_EN & lcd_clk_d1                       ),
-    .TX                    ( 1'b0                                      ),
+    .Q0                    ( LCD_CLK                                       ),
+    .Q1                    ( lcd_clk_oe_unused                             ),
+    .D0                    ( LCD_EN & lcd_clk_d0                           ),
+    .D1                    ( LCD_EN & lcd_clk_d1                           ),
+    .TX                    ( 1'b0                                          ),
     .CLK                   ( (BOARD_LCD_PCLK_SEP != 0) ? clk_pix : clk_sys )
 );
 
@@ -909,12 +987,52 @@ ahb_bus_system #(.ROM_SIZE      ( ROM_SIZE                      ),
                  .PMEM_B_APH_REG( PMEM_B_APH_REG                ),
                  .HCLK_HZ       ( CLK_SYS_HZ                    ),
                  .AUDIO_OUT_RST ((BOARD_HDMI != 0) ? 2'd0 : 2'd2),
+                 .SDRAM_CACHE_EN( SDRAM_CACHE_EN                ),
+                 .SDRAM_NR_CS   ( SDRAM_NR_CS                   ),
+                 .SDRAM_RD_LAT  ( SDRAM_RD_LAT                  ),
+                 .SDRAM_IC_KB   ( SDRAM_IC_KB                   ),
+                 .SDRAM_DC_KB   ( SDRAM_DC_KB                   ),
+                 .SDRAM_IC_WAYS ( SDRAM_IC_WAYS                 ),
+                 .SDRAM_DC_WAYS ( SDRAM_DC_WAYS                 ),
+                 .SDRAM_IC_LINE_WORDS( SDRAM_IC_LINE_WORDS      ),
+                 .SDRAM_DC_LINE_WORDS( SDRAM_DC_LINE_WORDS      ),
+                 .SDRAM_IC_PF   ( SDRAM_IC_PF                   ),
+                 .SDRAM_DC_PF   ( SDRAM_DC_PF                   ),
+                 .SDRAM_DADDR_KEEP( SDRAM_DADDR_KEEP            ),
+                 .SDRAM_RD_DELAY( SDRAM_RD_DELAY                ),
+                 .SDRAM_DC_WB   ( SDRAM_DC_WB                   ),
+                 .SDRAM_IC_HIT  ( SDRAM_IC_HIT                  ),
+                 .SDRAM_DC_HIT  ( SDRAM_DC_HIT                  ),
                  .ASYNC_RST_EN  ( ASYNC_RST_EN                  )) ahb_bus_system_inst (
 
 // AHB CLOCK & RESET
     .hclk_i                    ( clk_sys                   ),
     .hresetn_i                 ( hresetn                   ),
+    .porst_n_i                 ( dbgresetn                 ),  // power-on reset (KEY[0] and the PLL lock): not the debugger's ndmreset
     .hclk_en_o                 ( system_hclk_en            ),
+    .dbg_stoptime_i            ( dbg_stoptime              ),  // MTIME held while halted with dcsr.stoptime
+
+// CORE CACHE SIDEBAND
+    .cache_inst_discard_i      ( cache_inst_discard        ),
+    .cache_inst_inval_i        ( cache_inst_inval          ),
+    .cache_data_wbuf_empty_o   ( cache_data_wbuf_empty     ),
+    .cache_data_clean_req_i    ( cache_data_clean_req      ),
+    .cache_data_clean_ack_o    ( cache_data_clean_ack      ),
+    .cache_data_wfi_clean_i    ( cache_data_wfi_clean      ),
+    .cache_hpm_event_o         ( cache_hpm_event_unused    ),
+
+// SDRAM (SDRAM0 header)
+    .sdram_cke_o               ( sdram_cke                 ),
+    .sdram_cs_n_o              ( sdram_csn_pins                ),
+    .sdram_ras_n_o             ( SDRAM_RAS_N               ),
+    .sdram_cas_n_o             ( SDRAM_CAS_N               ),
+    .sdram_we_n_o              ( SDRAM_WE_N                ),
+    .sdram_ba_o                ( SDRAM_BA                  ),
+    .sdram_a_o                 ( SDRAM_A                   ),
+    .sdram_dqm_o               ( SDRAM_DQM                 ),
+    .sdram_dq_o                ( sdram_dq_out              ),
+    .sdram_dq_oe_o             ( sdram_dq_oe               ),
+    .sdram_dq_i                ( sdram_dq_in               ),
 
 // EXECUTABLE AHB BUS MANAGER INTERFACE
     .m_x_haddr_i               ( inst_haddr                ),
@@ -1037,6 +1155,60 @@ ahb_bus_system #(.ROM_SIZE      ( ROM_SIZE                      ),
     .sd_cmd_i                  ( sd_cmd_in                 ),
     .sd_dat0_i                 ( SD_DAT0                   )
 );
+
+
+//=============================================================================
+// 7a) SDRAM PADS AND CLOCK
+//=============================================================================
+//
+// The controller's pins are flops (map them to the I/O-cell registers; the
+// read data is captured in a flop too). One tristate buffer per DQ pin, each
+// with its own output-enable flop: the sixteen flops hold the same value, and
+// syn_keep on their nets (plus syn_preserve on the controller instance in
+// sdram_mem_system.v) keeps synthesis from merging them, so that each can sit
+// in its pin's I/O cell.
+//
+// SDRAM clock: the system PLL's clk_sdram, clk_sys delayed by SDRAM_CLK_PE +
+// SDRAM_CLK_PE_FINE / 8 VCO periods (1.231 ns each), forwarded through a DDR
+// output register like the command pins' I/O registers. Every SDRAM pin
+// register is a clk_sys flop in its I/O cell (a DQ pin's input and output
+// registers share one clock there). One phase serves both directions: a later
+// SDRAM clock gives the commands and the write data more setup at the device
+// and moves the read data later. Read capture: RD_LAT = 3 (sdram_mem_system.v)
+// takes beat 0 three clk_sys edges after the READ, a period after the edge
+// RD_LAT = 2 would use, so the read window lies past the phases the writes
+// need. On the board: PE 16 to 23.9 with RD_LAT = 3 against PE 9.5 to 13.5 with
+// RD_LAT = 2 (a write's second beat is lost below PE 9.5 when all 16 DQ lines
+// fall between its beats). SDRAM_CLK_PE = 20 is the middle of the RD_LAT = 3
+// range.
+//
+genvar gq;
+generate
+    for (gq = 0; gq < 16; gq = gq + 1) begin : g_sdram_dq
+        io_buf io_buf_sdram_dq (
+            .datain  ( sdram_dq_out[gq] ),
+            .oe      ( sdram_dq_oe[gq]  ),
+            .dataout ( sdram_dq_in[gq]  ),
+            .dataio  ( SDRAM_DQ[gq]     ));
+    end
+endgenerate
+
+ODDR u_sdram_clk_oddr (
+    .Q0                    ( SDRAM_CLK                                 ),
+    .Q1                    ( sdram_clk_oe_unused                       ),
+    .D0                    ( 1'b1                                      ),
+    .D1                    ( 1'b0                                      ),
+    .TX                    ( 1'b0                                      ),
+    .CLK                   ( clk_sdram                                 )
+);
+
+// The module has one chip-select pin, and chip 1 takes its inverse (through a gate on the
+// module): one chip is always selected. With one chip addressed (SDRAM_NR_CS = 1) the pin
+// stays low, so chip 1 never sees a command: the controller's CS_N rises between commands
+// (on NOPs), and the inverted CS reaches chip 1 a gate delay after the command lines change,
+// which no constraint can bound
+assign SDRAM_CS_N = (SDRAM_NR_CS == 1) ? 1'b0 : sdram_csn_pins[0];
+wire   sdram_unused_ok = |{1'b0, sdram_cke, sdram_csn_pins};
 
 
 //=============================================================================
@@ -1306,13 +1478,13 @@ generate
     io_buf io_buf_pmod0 (
         .datain  ( gpio_pmod_out[gp]     ),
         .oe      ( gpio_pmod_oe[gp]      ),
-        .dataout ( pmod0_in[gp]     ),
-        .dataio  ( PMOD0[gp]        ));
+        .dataout ( pmod0_in[gp]          ),
+        .dataio  ( PMOD0[gp]             ));
     io_buf io_buf_pmod1 (
         .datain  ( gpio_pmod_out[gp + 8] ),
         .oe      ( gpio_pmod_oe[gp + 8]  ),
-        .dataout ( pmod1_in[gp]     ),
-        .dataio  ( PMOD1[gp]        ));
+        .dataout ( pmod1_in[gp]          ),
+        .dataio  ( PMOD1[gp]             ));
   end
 endgenerate
 
@@ -1332,7 +1504,7 @@ io_buf io_buf_sd_cmd (      // SD_CMD (inout)  -> Y16
 
 assign SDRAM1[1]   = 1'b1;         // J10 pin 1: 3.3V reference for an adapter's VTref
 assign SDRAM1[2]   = 1'b0;         // J10 pin 2: ground reference
-assign UART_TXD    = 1'b1;           // UART to the BL616: idle
+assign UART_TXD    = 1'b1;         // UART to the BL616: idle
 
 
 //=============================================================================
@@ -1341,14 +1513,37 @@ assign UART_TXD    = 1'b1;           // UART to the BL616: idle
 
 // Unused signals: consumed by a "*_unused"-named wire (Verilator does not flag
 // UNUSEDSIGNAL on any signal whose name contains "unused").
-wire        dut_hclk_en_unused    = dut_hclk_en;      // FPGA: clock enable unused (always-on)
-wire        system_hclk_en_unused = system_hclk_en;   // FPGA: clock enable unused (always-on)
-wire        UART_RXD_unused       = UART_RXD;         // UART from the BL616: not used
-wire [31:0] periph0_reg_01_unused = periph0_reg_01;   // TTY data register (probe only)
-wire [31:0] periph0_reg_08_unused = periph0_reg_08;   // Key/Switch value register (probe only)
-wire [19:0] blnsr_haddr_hi_unused = blnsr_haddr[31:12];                  // Belenos register port: 4KB
+wire                     dut_hclk_en_unused    = dut_hclk_en;                     // FPGA: clock enable unused (always-on)
+wire                     system_hclk_en_unused = system_hclk_en;                  // FPGA: clock enable unused (always-on)
+wire                     UART_RXD_unused       = UART_RXD;                        // UART from the BL616: not used
+wire              [31:0] periph0_reg_01_unused = periph0_reg_01;                  // TTY data register (probe only)
+wire              [31:0] periph0_reg_08_unused = periph0_reg_08;                  // Key/Switch value register (probe only)
+wire              [19:0] blnsr_haddr_hi_unused = blnsr_haddr[31:12];              // Belenos register port: 4KB
 wire [29-BLNS_VRAM_AW:0] blnsv_haddr_hi_unused = blnsv_haddr[31:BLNS_VRAM_AW+2];  // VRAM window: BLNS_VRAM_WORDS words
-wire  [7:2] periph0_led_unused   = periph0_led[7:2];                 // LED register bits without a LED
+wire               [7:2] periph0_led_unused    = periph0_led[7:2];                // LED register bits without a LED
+
+
+//=============================================================================
+// 10) PLACE & ROUTE SEED
+//=============================================================================
+
+generate
+if ((PNR_SEED != 0) & (PNR_SEED_LEN == 32)) begin : g_pnr_seed
+    reg  [31:0] seed_lfsr /* synthesis syn_preserve=1 */;
+    always @(posedge clk_sys)
+        seed_lfsr <= ~hresetn ? 32'h0000_0001
+                   : {seed_lfsr[30:0], seed_lfsr[31]} ^ ({32{seed_lfsr[31]}} & (PNR_SEED & 32'hFFFF_FFFE));
+    wire [31:0] seed_lfsr_unused = seed_lfsr;
+end else if (PNR_SEED != 0) begin : g_pnr_seed_long
+    localparam  SL = PNR_SEED_LEN;
+    wire [(SL+31):0] seed_taps = {((SL+31)/32 + 1){PNR_SEED}};
+    reg  [(SL-1):0]  seed_lfsr /* synthesis syn_preserve=1 */;
+    always @(posedge clk_sys)
+        seed_lfsr <= ~hresetn ? {{(SL-1){1'b0}}, 1'b1}
+                   : {seed_lfsr[(SL-2):0], seed_lfsr[SL-1]} ^ ({SL{seed_lfsr[SL-1]}} & seed_taps[(SL-1):0] & {{(SL-1){1'b1}}, 1'b0});
+    wire [(SL-1):0]  seed_lfsr_unused = seed_lfsr;
+end
+endgenerate
 
 
 endmodule // arvern_fpga

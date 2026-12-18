@@ -11,9 +11,9 @@ detects it automatically and polls its control block.
 
 aRVern's SBA shares the core's data AHB port and **arbitrates** for it, so a
 debugger can access memory on a *running* hart (see
-[`debug_interface.md`](https://github.com/Arvern-Silicon/arvern/blob/main/doc/debug_interface.md) §1). On the
+[`debug_interface.md`](https://arvern-silicon.com/docs/core/debug_interface/) §1). On the
 FPGA that path is only meaningfully tested if the hart is genuinely competing for
-the bus (normal firmware like the demo_leds firmware does not compete).
+the bus (ordinary firmware such as demo_leds does not compete).
 
 ## What it does
 
@@ -26,8 +26,8 @@ An unbounded store → load → verify loop over its own private region:
 Address-tagged rather than a constant pattern on purpose: a mis-arbitrated
 transfer that returns *the wrong word* is caught, not just one that returns
 garbage. The loop is `volatile` so it survives `-O2` — confirm with
-`grep -cE '\t(sw|lw)' tst_sba_busmash.lst` after any optimization-flag change; if that
-drops to zero the compiler ate the loop and the test is measuring nothing.
+`grep -cE '\t(sw|lw)' tst_sba_busmash.lst` after any optimisation-flag change; if that
+drops to zero the compiler optimised the loop away and the test is measuring nothing.
 
 ## The invariant: disjoint memory
 
@@ -65,25 +65,25 @@ subsequent check pass *vacuously*. `MAGIC` only proves it was loaded once.
 
 The offsets are contractual with `arvern-stress.cfg` — change one, change both.
 The addresses come from linker symbols rather than literals in the C, and the
-magic word makes drift loud (the script reports "hammer firmware NOT detected")
-instead of silently passing.
+magic word makes a mismatch visible (the script reports "hammer firmware NOT detected")
+instead of passing silently.
 
 ## Build
 
 ```bash
-make                 # -> tst_sba_busmash.elf (+ .ihex, .lst, .size)
+make                 # -> tst_sba_busmash.elf (+ .ihex, .lst, .size) and tst_sba_busmash_sim.*
 make clean
 ```
 
 Same toolchain resolution as [`demo_leds`](../demo_leds/README.md) — ISA and ABI come from
-the RTL-generated `march_config.sh`, so the build tracks the core you synthesized.
+the RTL-generated `march_config.sh`, so the build tracks the core you synthesised.
 No `mylib`: a library call inside the hammer loop would add unrelated bus traffic
 and muddy what is being measured.
 
 ## Run
 
 The commands below use the FT232H OpenOCD configs, so the board must carry the JTAG
-DTM (`DTM_TYPE=0`, the default build; see [`debug/`](../../../debug/README.md)). Load
+DTM (`DTM_TYPE=0`, the default build; see [`debug/`](https://arvern-silicon.com/docs/soc/de0_debug/)). Load
 it, let it run, then point the stress test at the board:
 
 ```bash
@@ -124,4 +124,4 @@ explore the tight-race timing window: an FT232H at 15 MHz issues SBA requests fa
 too slowly to contend for many AHB cycles — measured debugger throughput is
 unchanged (0.22 s halted vs 0.21 s with the hart saturating the bus). Cycle-level
 races belong in simulation, where `debug_sba_running` and the AHB-Lite protocol
-checker (`runsim.py -ahb_check`) cover them.
+checker (on by default in `runsim.py`) cover them.

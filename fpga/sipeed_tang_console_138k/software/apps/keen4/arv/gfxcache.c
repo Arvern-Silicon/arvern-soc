@@ -44,7 +44,7 @@
 
 static FIL       gf;
 static uint32_t  off16, off16m;
-static uint32_t *spr_off;                       /* file offset of each sprite (SRAM)    */
+static uint32_t *spr_off;                       /* file offset of each sprite (SDRAM)   */
 static uint8_t  *have;                          /* presence: tiles16, then tiles16m     */
 static uint32_t  lo = VRAM_BYTES;               /* the cache: [lo, VRAM_BYTES)          */
 static int       scorebox = -1;
@@ -76,7 +76,7 @@ void gc_open(void)
     spr_off = (uint32_t *) malloc(4u * ca_gfxInfoE.numSprites);
     have = (uint8_t *) malloc(nh);
     if (!spr_off || !have)
-        Quit("gc_open: out of SRAM");
+        Quit("gc_open: out of memory");
     f_lseek(&gf, offdir);
     f_read(&gf, spr_off, 4u * ca_gfxInfoE.numSprites, &n);
     f_lseek(&gf, offhave);

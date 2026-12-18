@@ -22,4 +22,5 @@ cmake-build-*/
 WIP_*
 
 terasic_de25_nano/
-chip_example_e*
+
+**/doc/private/

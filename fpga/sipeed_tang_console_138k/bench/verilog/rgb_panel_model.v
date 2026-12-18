@@ -19,7 +19,8 @@
 //                      first VSYNC low after its last line: frame_count then
 //                      increments and frame_done toggles. The pins are ignored
 //                      while rst_n_i is low (the driver's registers are not
-//                      yet initialised).
+//                      yet initialised); a reset abandons the line and the
+//                      frame in progress (a board reset during a frame).
 //----------------------------------------------------------------------------
 
 module  rgb_panel_model #(
@@ -102,6 +103,14 @@ always @(posedge clk_i) if (rst_n_i === 1'b1) begin
     de_q = de_i;
     hs_q = hs_n_i;
     vs_q = vs_n_i;
+end else begin
+    // A reset of the driver abandons the line and the frame in progress
+    x          = 0;
+    y          = 0;
+    de_q       = 1'b0;
+    hs_q       = 1'b1;
+    vs_q       = 1'b1;
+    hs_in_line = 0;
 end
 
 endmodule // rgb_panel_model

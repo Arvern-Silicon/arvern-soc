@@ -19,7 +19,8 @@
 // every program-memory and SRAM bank above the image and the stack, the
 // program memory through the data port), 0x31 init, 0x32 single-block read
 // (block 1), 0x33
-// multi-block read (2-3), 0x34 single-block write (5), 0x35 multi-block write
+// multi-block read (2-3: the stimulus puts a line error into block 3, the
+// driver reads again once), 0x34 single-block write (5), 0x35 multi-block write
 // (6-7), 0x36 read back (5-7); 0xA5 pass, 0xE0 | step on the first failure.
 //
 // Board: initialise the card and read block 0, once a second. LEDs: 0xA5 the
@@ -120,11 +121,15 @@ int main(void)
     if (apb_spi_sd_read(&card, 1u, buf, 1u) != APB_SPI_SD_OK)
         fail(2u);
     check(1u, 1u, 0, 2u);
+    if (card.crc_retries != 0u)
+        fail(2u);
 
     lks_led_set(&lks, 0x33u);
     if (apb_spi_sd_read(&card, 2u, buf, 2u) != APB_SPI_SD_OK)
         fail(3u);
     check(2u, 2u, 0, 3u);
+    if (card.crc_retries != 1u)                 // the stimulus's line error in block 3: read once more
+        fail(3u);
 
     lks_led_set(&lks, 0x34u);
     fill(5u, 1u, 1);

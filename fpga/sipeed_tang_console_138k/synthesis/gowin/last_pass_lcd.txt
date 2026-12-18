@@ -1,0 +1,8 @@
+# The last configuration that met timing for the lcd build (0_create_bitstream.sh
+# builds it first; --recipe searches again). Gowin's place & route is
+# deterministic: the same design and configuration give the same result.
+place_option=4
+route_option=0
+seed=85EBCA6B
+seed_len=64
+sys_clk_fmax_mhz=34.582

@@ -91,14 +91,18 @@ if {$dtm_type == 3} {
 # (37 MHz), tighter than the design.sdc requirement: the project's SDC and the
 # Gowin timing report show that period and its negative slack, and
 # timing_summary.py judges the result against design.sdc. Gowin has no seed:
-# GOWIN_SYS_PERIOD (ns) and GOWIN_PLACE_OPTION (the placement algorithm) are
-# the ways to explore placements.
+# the placement option (GOWIN_PLACE_OPTION) and the top's PNR_SEED (a
+# GOWIN_PARAM_OVERRIDES entry) are how ../0_create_bitstream.sh explores
+# placements; GOWIN_SYS_PERIOD (ns) moves the placer's target.
 set sys_period 27
 if {[info exists ::env(GOWIN_SYS_PERIOD)]} { set sys_period $::env(GOWIN_SYS_PERIOD) }
 regsub {(create_clock -name sys_clk -period )[0-9.]+ -waveform \{0 [0-9.]+\}} $sdc "\\1$sys_period -waveform {0 [expr {$sys_period / 2.0}]}" sdc
+# GOWIN_RPT_PATHS: the setup paths the timing report lists (design.sdc: 200). The
+# report gives the site of every cell on them: thousands map the placement
+if {[info exists ::env(GOWIN_RPT_PATHS)]} { regsub {(report_timing -setup -max_paths )[0-9]+} $sdc "\\1$::env(GOWIN_RPT_PATHS)" sdc }
 puts "sys_clk placer period: $sys_period ns"
-# Placement algorithm: 1 when run on its own; ../0_create_bitstream.sh runs
-# several in parallel and keeps the best
+# Placement algorithm: 1 unless GOWIN_PLACE_OPTION gives one (../0_create_bitstream.sh
+# sets it for every build)
 set place_option 1
 if {[info exists ::env(GOWIN_PLACE_OPTION)]} { set place_option $::env(GOWIN_PLACE_OPTION) }
 puts "place_option: $place_option"
@@ -138,6 +142,15 @@ if {[info exists ::env(GOWIN_ROUTE_OPTION)]} { set route_option $::env(GOWIN_ROU
 set_option -route_option      $route_option
 puts "route_option: $route_option"
 set_option -replicate_resources 1    ;# duplicate high-fanout drivers
+# Fan-out limit 64: the I+D cache's high-fanout nets (the valid bits, the
+# address registers) are replicated, which meets timing on both displays;
+# GOWIN_EXTRA_OPTS overrides it
+set_option -max_fanout        64
+# Pad registers in the I/O cells (the SDRAM's command, DQ, DQ output-enable and capture flops): fixed,
+# short pad delays (design.sdc constrains them)
+set_option -ireg_in_iob       1
+set_option -oreg_in_iob       1
+set_option -ioreg_in_iob      1
 
 # Boot from the configuration flash: the bitstream is compressed and read at
 # 35 MHz (the C device version defaults to 2.5 MHz, a boot of over 10 s)
@@ -177,12 +190,20 @@ set_option -loading_rate      35.000
 # after the netlist (--pins <posp>, --fence <region>, --gfx <region>, see the
 # script); the constraints are generated from the synthesized netlist and
 # appended to the CST before place & route
+# HDMI builds: the block RAM sites of scripts/hdmi_ram_loc.cst (the program
+# memory and the I-cache RAMs), unless GOWIN_RAM_LOC=0 or GOWIN_FP_ARGS is set
+set fp_args {}
 if {[info exists ::env(GOWIN_FP_ARGS)]} {
+    set fp_args $::env(GOWIN_FP_ARGS)
+} elseif {$board_hdmi != 0 && !([info exists ::env(GOWIN_RAM_LOC)] && $::env(GOWIN_RAM_LOC) eq "0")} {
+    set fp_args [list --loc [file normalize [file join $work ../scripts/hdmi_ram_loc.cst]]]
+}
+if {[llength $fp_args]} {
     run syn
     set_option -cst_warn_to_error 0    ;# a few netlist cells are merged away by the packer
     exec python3 [file join $work ../scripts/gen_regions.py] [file normalize impl/gwsynthesis/arvern_fpga.vg] \
-        {*}$::env(GOWIN_FP_ARGS) >> [file normalize design.cst]
-    puts "floorplan: $::env(GOWIN_FP_ARGS)"
+        {*}$fp_args >> [file normalize design.cst] 2>@ stdout
+    puts "floorplan: $fp_args"
     run pnr
 } else {
     run all

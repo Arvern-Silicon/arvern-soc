@@ -21,7 +21,7 @@ ENTRY(_start)
 
 MEMORY
 {
-    ROM  (rx)  : ORIGIN = 0x20000000, LENGTH = 160K
+    ROM  (rx)  : ORIGIN = 0x20000000, LENGTH = 32K
     SRAM (rw)  : ORIGIN = 0x80000000, LENGTH = 24K
     DBG  (rw)  : ORIGIN = 0x80006000, LENGTH = 4K
     HAM  (rw)  : ORIGIN = 0x80007000, LENGTH = 4K

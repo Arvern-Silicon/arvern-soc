@@ -51,6 +51,11 @@ typedef struct {
 /* Belenos up (blns_init) with the board's addresses; the timer gives the
  * millisecond count of the hot-plug service and the DDC bit time */
 blns_status_t tang_video_init(blns_t *dev, aclint_t *timer);
+/* The picture blanked while the display runs on (after tang_video_init):
+ * both palettes black, the whole VRAM zero. The boot menu blanks it before it
+ * starts a program and when a program comes back to it, so that neither
+ * shows the other's picture in its own size and colours */
+void          tang_video_blank(void);
 /* The HDMI bitstream (caps.dif_type), after tang_video_init */
 bool          tang_video_hdmi(void);
 /* The refresh's reading order for an upright picture: the panel's half turn,

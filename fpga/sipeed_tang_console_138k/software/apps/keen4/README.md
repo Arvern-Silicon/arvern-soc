@@ -24,6 +24,12 @@ runs the shareware episode and is started from the boot menu
 - FatFs: the shared copy in [`../../lib/fatfs`](../../lib/fatfs).
 - The game data is id Software's and is **not** in this repository:
   `tools/fetch_data.py` downloads it (next section).
+- **The program's complete source** is attached as an asset on each relevant
+  [arvern-soc GitHub release](https://github.com/Arvern-Silicon/arvern-soc/releases),
+  alongside the microSD card's content (`tang-console-138k_sdcard.zip`), as
+  `tang-console-138k_keen4_source.zip`: the port and the drivers it
+  links, made by
+  [`../../tools/gpl_source_zip.py`](../../tools/gpl_source_zip.py).
 
 ## Game data
 
@@ -59,10 +65,10 @@ make                         # -> keen4.elf (hardware), keen4_sim.elf (simulatio
 builds both images in `arv/` (`obj/`, `obj_sim/`); the simulation build
 (`-DSIMULATION`) runs the game clock 500 times faster and reports its frames
 and map loads on the TTY. Target: the RV32E core of the Tang (`rv32emc` with
-Zba, Zbb, Zbs, Zbc, Zcb; newlib-nano), 160 KB of program memory (the image
-uses about 138 KB), 128 KB of SRAM, the Belenos VRAM. The build uses
-link-time optimisation and `-msave-restore` (the prologues and epilogues
-shared).
+Zba, Zbb, Zbs, Zbc, Zcb; newlib-nano), the program in the SDRAM (about
+143 KB of code), the stack in the scratch SRAM, the Belenos VRAM. The build
+uses link-time optimisation and `-msave-restore` (the prologues and
+epilogues shared).
 
 ## Files
 
@@ -76,23 +82,23 @@ shared).
 
 ## How it works
 
-**Memory.** The game was written for 640 KB; here it has 160 KB of program
-memory, 128 KB of SRAM and 272 KB of VRAM, so the data moves where the GPU
-or the CPU uses it best:
+**Memory.** The game was written for 640 KB; here the program and its data
+are in the SDRAM (behind the caches), and what the GPU draws from is in the
+272 KB of VRAM:
 
 | Where | What |
 |---|---|
-| program memory | the code, the 370 actions and the scripts' constants (`keen4_vars.c`) |
-| SRAM | the game's state, the tile information (23 KB, read by the physics all the time), 8 KB of stack, a 30 KB heap for the game's memory blocks |
+| SDRAM | the code, the 370 actions and the scripts' constants (`keen4_vars.c`), the game's state, the tile information (23 KB, read by the physics all the time), a 1 MB heap for the game's memory blocks (the map, pictures, fonts) |
+| scratch SRAM | the stack |
 | VRAM 0 – 32 KB | the displayed frame, 320 x 200 at 4 bpp |
 | VRAM 32 – 40 KB | the music ring |
 | VRAM 40 – 44 KB | the GPU command lists that hold the drawing while a present waits for the frame end |
 | VRAM 44 – 46 KB | the staging ring: text, 8 x 8 tiles and pictures (in bands) converted for the GPU |
-| VRAM 46 – 272 KB | the VRAM heap: the game's other memory blocks (the map, pictures, fonts), its surfaces (the 336 x 224 screen and tile buffer, 37 KB each), and above them the cache: tiles, sprites and the large pictures converted to 4 bpp |
+| VRAM 46 – 272 KB | the VRAM heap: the surfaces (the 336 x 224 screen and tile buffer, 37 KB each; the game's memory blocks only if the SDRAM heap were full), and above them the cache: tiles, sprites and the large pictures converted to 4 bpp |
 
 The engine's memory manager (`MM_GetPtr` and its purge levels) is
 `mm_tang.c`: a block has an 8-byte header (size, flags, owner, purge level),
-goes to the SRAM heap first and to the VRAM heap next, and when neither has
+goes to the SDRAM heap first and to the VRAM heap next, and when neither has
 room the purgeable blocks go, the highest level first. The status window's
 two surfaces (68 KB) exist only while it is shown.
 
@@ -109,7 +115,7 @@ into `keen4_vars.c` and `.h`, and every `CK_INT`, `CK_ACTION`, `CK_STRING`
 4 bpp in the VRAM. The level graphics are drawn by the GPU from the cache
 (`gfxcache.c`): a 16 x 16 tile is a copy; a masked tile or a sprite is its
 1-bit mask expanded in colour 0 (the drawn pixels cleared) then its pixels
-ORed in, what the EGA latches did; the white flash of a hit enemy is the
+ORed in, as the EGA latches did; the white flash of a hit enemy is the
 mask expanded in white. The GPU draws a sprite at any x, so there are no
 pre-shifted copies. The cache reads a record from `GFX4BPP.CK4` the first
 time it is drawn, into the free VRAM above the heap, from the end down; when
@@ -132,8 +138,8 @@ flush. In the simulation the title screen is cached (the free VRAM then
 falls to the 16 KB kept, with no more flushes than before); the menu's
 background is not (in the menus and the levels the VRAM is nearly full:
 36 KB free at the lowest, in holes) and goes through the ring. A plane-masked fill is two GPU fills (the kept planes
-ANDed, the colour's bits ORed), but up to 4 pixels (the Star Wars text, a
-pixel at a time) the CPU's, faster there; the plane-masked picture and
+ANDed, the colour's bits ORed), but the CPU, faster there, does a fill of up
+to 4 pixels (the Star Wars text, drawn a pixel at a time); the plane-masked picture and
 1-bit draws are drawn by the CPU, after waiting. Each frame, the
 320 x 200 window at the scroll position is copied by the GPU into the
 displayed frame, at the end of a refresh unless the scan is past the
@@ -154,7 +160,7 @@ music), as the PC's timer interrupt did; the effects are the PC speaker's
 as the PC keyboard the game reads by default: the d-pad is the arrows, A
 Ctrl (jump; select in the menus), B Alt (pogo), X and Y Space (fire), Start
 Esc (the menu), Select Enter (the status window). A keyboard's keys are the
-PC's.
+PC's. Start > Quit, confirmed with A: back to the boot menu.
 
 **Speed.** On the board the world map runs at about 33 frames a second
 while Keen walks, the original's usual pace (a frame every two 70 Hz

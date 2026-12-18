@@ -81,7 +81,7 @@ bool     gfx_fading(void);
 static inline uint8_t bg_at(unsigned y) { return (uint8_t) (PAL_GRAD + y * GRAD_NR / SCR_H); }
 
 // Areas kept free of stars
-enum { GL_HEAD, GL_LIST, GL_PREV, GL_DESC, GL_HELP, GL_BIG, GL_NR };
+enum { GL_HEAD, GL_LIST, GL_PREV, GL_DESC, GL_POS, GL_HELP, GL_BIG, GL_NR };
 void     gfx_glass(unsigned slot, unsigned x, unsigned y, unsigned w, unsigned h);   // a panel drawn there
 void     gfx_keep_out(unsigned slot, unsigned x, unsigned y, unsigned w, unsigned h);
 void     gfx_glass_off(unsigned slot);      // its area back to the background

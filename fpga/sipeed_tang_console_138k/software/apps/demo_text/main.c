@@ -82,7 +82,7 @@ static const char *const boot[] = {
     "aRVern boot ROM 1.0.1",
     "hart 0: RV32EMC_Zba_Zbb_Zbs_Zbc_Zcb",
     "M mode, RISC-V external debug",
-    "33 MHz, ROM 160 KB, RAM 128 KB",
+    "33 MHz, SDRAM 32 MB, caches 32 + 32 KB",
     "",
     "Belenos graphic controller 1.0",
     "VRAM 272 KB, LUT 2 x 256, DPI panel 480 x 272",
@@ -362,8 +362,8 @@ static void scene_credits(void)
              "aRVern RISC-V core + Belenos", R_ORANGE, 0, false, TXT_RIGHT);
     txt_draw(&font_sans, txt_at(F0, centre(&font_sans, "fonts: IBM Plex Sans"), SCR_H / 2u + 26u),
              "fonts: IBM Plex Sans", R_WHITE, 0, false, TXT_RIGHT);
-    txt_draw(&font_mono, txt_at(F0, centre(&font_mono, "github.com/Arvern-Silicon"), SCR_H / 2u + 70u),
-             "github.com/Arvern-Silicon", C_CYAN, 0, false, TXT_RIGHT);
+    txt_draw(&font_mono, txt_at(F0, centre(&font_mono, "arvern-silicon.com"), SCR_H / 2u + 70u),
+             "arvern-silicon.com", C_CYAN, 0, false, TXT_RIGHT);
     for (unsigned f = 0; f < FRAMES(300u); f++) {
         blns_lut_rotate(&blns, G_CHROME, G_CHROME + 14u, (uint8_t) ((f / 2u) % 15u));
         if (scene_frame())

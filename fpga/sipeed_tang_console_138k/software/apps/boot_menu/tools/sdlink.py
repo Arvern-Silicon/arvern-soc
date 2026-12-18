@@ -11,9 +11,11 @@
 # Full license text is available in the LICENSE file at the repository root.
 #----------------------------------------------------------------------------
 """The Tang's microSD card from the host, through a J-Link, while the boot
-menu runs (its SD link, sdlink.h): the menu does the file operations with
-its FatFs, this script fills its mailbox and moves the data, the core never
-halted. Paths on the card are absolute 8.3 names (upper case).
+menu or the boot loader runs (the SD link, software/lib/sdlink/sdlink_srv.h):
+the program does the file operations with its FatFs, this script fills its
+mailbox and moves the data, the core never halted. The boot loader serves
+the link when it has no menu to start: `put boot_menu.bin /MENU.BIN` gives
+it one (it starts the menu when the session ends). Paths on the card are absolute 8.3 names (upper case).
 
     sdlink.py ls [CARD_DIR]                    the entries (default /)
     sdlink.py get CARD_FILE [LOCAL]            a file from the card
@@ -21,22 +23,30 @@ halted. Paths on the card are absolute 8.3 names (upper case).
                                                folder: same name in it)
     sdlink.py rm CARD_PATH                     a file or an empty folder
     sdlink.py mkdir CARD_DIR
+    sdlink.py mv CARD_PATH CARD_PATH2          a file or folder renamed, or moved into
+                                               another folder of the card (nothing
+                                               copied); CARD_PATH2 must not exist
     sdlink.py sync LOCAL_DIR CARD_DIR          the folder tree onto the card: the
                                                files that differ (size, CRC-32)
                                                and the missing folders
 
 A file is written under a temporary name in its folder, checked against its
 CRC-32 computed by the menu, then renamed: an interrupted copy never leaves
-a half-written file under the real name. Uses J-Link Commander (JLinkExe)
+a half-written file under the real name. A new /MENU.BIN (put, or mv onto
+it) also spoils the CRC-32 in the header of the menu image resident in the
+SDRAM: the boot loader starts that image at a reset without reading the card,
+so it would run the previous menu; it now reads /MENU.BIN instead. The
+running menu and the programs' way back to it do not read that CRC-32. Uses J-Link Commander (JLinkExe)
 only. --speed sets the JTAG clock (kHz, default 4000).
 As a library: SdLink() opens a session (the menu shows its panel), its
 methods are the commands, close() ends it (the menu reads the card again)."""
 import argparse, os, pty, re, select, subprocess, sys, tempfile, time, zlib
 
-MAILBOX, MAGIC = 0x8001FE00, 0x4B4C4453
+MAILBOX, MAGIC = 0x51FFFE00, 0x4B4C4453           # sdlink_srv.h: the SDRAM's uncached alias
+MENU_IMG, MENU_MAGIC = 0x51F00000, 0x554E4D41     # the resident menu image (bsp/tang_menu.h), uncached alias
 HELLO, LIST, STAT, READ, WRITE, MKDIR, RENAME, DELETE, CRC, BYE = range(1, 11)
 # mailbox words (sdlink_box_t)
-W_MAGIC, W_VERSION, W_BUF, W_SIZE, W_SEQ, W_DONE, W_CMD, W_STATUS, W_OFFSET, W_LENGTH, W_RESULT, W_ALIVE = range(12)
+W_MAGIC, W_VERSION, W_BUF, W_SIZE, W_SEQ, W_DONE, W_CMD, W_STATUS, W_OFFSET, W_LENGTH, W_RESULT, W_ALIVE, W_TOTAL = range(13)
 PATH_OFF, PATH2_OFF, PATH_LEN = 16 * 4, 16 * 4 + 120, 120
 FRESULT = {0: 'ok', 1: 'disk error', 2: 'internal error', 3: 'not ready', 4: 'no file', 5: 'no path',
            6: 'invalid name', 7: 'denied', 8: 'exists', 9: 'invalid object', 10: 'write protected',
@@ -123,7 +133,7 @@ class SdLink:
         w = self.j.rd(MAILBOX, 4)
         if w[W_MAGIC] != MAGIC:
             self.j.close()
-            raise SdLinkError('no SD link at %08X: is the boot menu running (a build with sdlink)?' % MAILBOX)
+            raise SdLinkError('no SD link at %08X: is the boot menu or the boot loader running?' % MAILBOX)
         self.buf, self.size = w[W_BUF], w[W_SIZE]
         if w[W_VERSION] >= 2:                           # the menu counts its polls: is it serving?
             a0 = self.j.rd(MAILBOX + 4 * W_ALIVE, 1)[0]
@@ -194,6 +204,7 @@ class SdLink:
         folder, name = path.rsplit('/', 1)
         tmp = (folder or '') + '/SDLINK.TMP'
         off = 0
+        self.j.wr(MAILBOX + 4 * W_TOTAL, len(data))   # the menu's progress bar (version 3; older ones ignore it)
         while off < len(data) or off == 0:
             chunk = data[off:off + self.size]
             if chunk:
@@ -207,15 +218,40 @@ class SdLink:
                 progress(off, len(data))
             if not chunk:
                 break
+        self.j.wr(MAILBOX + 4 * W_TOTAL, 0)
         if self.crc(tmp) != zlib.crc32(data) & 0xFFFFFFFF:
             self._run(DELETE, tmp)
             raise SdLinkError('put %s: CRC mismatch after writing' % path)
         st, _, _ = self._run(RENAME, tmp, path)
         self._check('put %s (rename)' % path, st)
+        self._menu_replaced(path)
+
+    def _menu_replaced(self, path):
+        """A new /MENU.BIN: the resident image's CRC-32 spoilt, so that the
+        boot loader reads the card at the next reset"""
+        if path.upper() != '/MENU.BIN':
+            return
+        magic, size, crc = self.j.rd(MENU_IMG, 3)
+        if magic != MENU_MAGIC or not 16 < size <= 0xF0000 or size & 3:
+            return                                          # no image there
+        if zlib.crc32(self.j.read_bytes(MENU_IMG + 16, size - 16)) & 0xFFFFFFFF != crc:
+            return                                          # already stale
+        bad = ~crc & 0xFFFFFFFF
+        self.j.wr(MENU_IMG + 8, bad)                        # the SDRAM
+        self.j.wr(MENU_IMG - 0x10000000 + 8, bad)           # and the D-cache's copy, if it holds the line
+        if self.j.rd(MENU_IMG + 8)[0] != bad:
+            raise SdLinkError('the resident menu image not marked stale')
 
     def rm(self, path):
         st, _, _ = self._run(DELETE, path)
         self._check('rm ' + path, st)
+
+    def mv(self, path, path2):
+        if self.stat(path2) is not None:                    # the menu's rename replaces its target
+            raise SdLinkError('mv %s: %s exists' % (path, path2))
+        st, _, _ = self._run(RENAME, path, path2)
+        self._check('mv %s %s' % (path, path2), st)
+        self._menu_replaced(path2)
 
     def mkdir(self, path):
         st, _, _ = self._run(MKDIR, path)
@@ -268,7 +304,7 @@ def sync(s, local, card):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--speed', type=int, default=4000, help='JTAG clock in kHz')
-    ap.add_argument('op', choices=['ls', 'get', 'put', 'rm', 'mkdir', 'sync'])
+    ap.add_argument('op', choices=['ls', 'get', 'put', 'rm', 'mkdir', 'mv', 'sync'])
     ap.add_argument('args', nargs='*')
     a = ap.parse_args()
     s = SdLink(a.speed)
@@ -299,6 +335,8 @@ def main():
             s.rm(a.args[0])
         elif a.op == 'mkdir':
             s.mkdir(a.args[0])
+        elif a.op == 'mv':
+            s.mv(a.args[0], a.args[1])
         elif a.op == 'sync':
             sync(s, a.args[0], a.args[1])
     except SdLinkError as e:

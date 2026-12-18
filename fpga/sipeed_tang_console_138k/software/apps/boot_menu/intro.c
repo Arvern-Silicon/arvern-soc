@@ -46,7 +46,7 @@
 #define WORD_Y           (LOGO_Y + LOGO_H + 10u)
 #define SUB_X            ((SCR_W - TXT_SUB_W) / 2u)
 #define SUB_Y            (WORD_Y + WORDMARK_H + 12u)
-#define LINK             "github.com/Arvern-Silicon"
+#define LINK             "arvern-silicon.com"
 #define LINK_H           16u                // the menu font
 #define LINK_X           (((SCR_W - 8u * (sizeof(LINK) - 1u)) / 2u) & ~3u)
 #define LINK_Y           (SUB_Y + TXT_SUB_H + 14u)

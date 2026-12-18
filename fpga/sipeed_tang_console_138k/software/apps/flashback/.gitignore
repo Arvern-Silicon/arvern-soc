@@ -1,0 +1,18 @@
+# The engine (REminiscence 0.2.1, GPL-3.0-or-later): fetched and patched by
+# tools/fetch_engine.py, not held here
+/reminiscence/
+# The game data (the user's own copy of Flashback): never held here
+DATA/
+# Build outputs
+*.elf
+*.ihex
+*.map
+/arv/obj/
+/arv/obj_sim/
+/.sim_defines
+# The host build (host/Makefile) and what a host run leaves (saved games, frame dumps)
+/host/flashback_host
+/host/flashback_host_asan
+/host/*.dSYM/
+/host/frames/
+*.SAV
